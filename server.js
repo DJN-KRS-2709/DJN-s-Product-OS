@@ -1,0 +1,2766 @@
+require('dotenv').config({ path: '.env.local' });
+
+const express = require('express');
+const cors = require('cors');
+const fs = require('fs').promises;
+const path = require('path');
+const http = require('http');
+const matter = require('gray-matter');
+const { google } = require('googleapis');
+const WebSocket = require('ws');
+const pty = require('node-pty');
+const { WebClient } = require('@slack/web-api');
+const { SecretManagerServiceClient } = require('@google-cloud/secret-manager');
+const { BigQuery } = require('@google-cloud/bigquery');
+const chokidar = require('chokidar');
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+const WORKSPACE_ROOT = process.env.WORKSPACE_ROOT || path.join(__dirname, '..');
+
+// Secret Manager configuration (shared across features)
+const GCP_PROJECT = process.env.GCP_PROJECT || 'fine-pm-em-staff';
+let secretManagerClient = null;
+
+function getSecretManagerClient() {
+  if (!secretManagerClient) {
+    try {
+      secretManagerClient = new SecretManagerServiceClient();
+    } catch (e) {
+      console.log('Secret Manager not available, falling back to local storage');
+      return null;
+    }
+  }
+  return secretManagerClient;
+}
+
+// File helpers - local filesystem only
+async function getFileContent(filePath) {
+  const fullPath = path.join(WORKSPACE_ROOT, filePath);
+  return await fs.readFile(fullPath, 'utf-8');
+}
+
+async function listDirectory(dirPath) {
+  const fullPath = path.join(WORKSPACE_ROOT, dirPath);
+  const items = await fs.readdir(fullPath);
+  const result = [];
+  for (const item of items) {
+    const itemPath = path.join(fullPath, item);
+    const stat = await fs.stat(itemPath);
+    result.push({
+      name: item,
+      path: `${dirPath}/${item}`,
+      isDirectory: stat.isDirectory()
+    });
+  }
+  return result;
+}
+
+async function isDirectory(dirPath) {
+  try {
+    const fullPath = path.join(WORKSPACE_ROOT, dirPath);
+    const stat = await fs.stat(fullPath);
+    return stat.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// Helper to get per-user token path
+function getTokensPath(username) {
+  if (!username) return null;
+  return path.join(__dirname, `.google-tokens-${username}.json`);
+}
+
+// Frontend URL for redirects and CORS
+const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5847';
+const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
+
+// Google OAuth2 configuration
+// Client ID is public and can be safely hardcoded
+const GOOGLE_CLIENT_ID = '789210833395-smp4r6e3e45kk03oqejdmset646kikqn.apps.googleusercontent.com';
+const REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `${BACKEND_URL}/api/auth/google/callback`;
+
+// Google client secret - loaded from Secret Manager or env
+let googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || null;
+
+// Load Google client secret from Secret Manager
+async function loadGoogleClientSecret() {
+  // If already set from env, use that
+  if (googleClientSecret) {
+    console.log('Using Google client secret from environment');
+    return googleClientSecret;
+  }
+
+  const client = getSecretManagerClient();
+  if (client) {
+    try {
+      const secretName = `projects/${GCP_PROJECT}/secrets/google-client-secret/versions/latest`;
+      const [version] = await client.accessSecretVersion({ name: secretName });
+      googleClientSecret = version.payload.data.toString('utf8');
+      console.log('Loaded Google client secret from Secret Manager');
+      return googleClientSecret;
+    } catch (e) {
+      console.log('Could not load Google client secret from Secret Manager:', e.message);
+    }
+  }
+
+  return null;
+}
+
+// Create OAuth client (will be initialized with secret later if needed)
+let oauth2Client = new google.auth.OAuth2(
+  GOOGLE_CLIENT_ID,
+  googleClientSecret,
+  REDIRECT_URI
+);
+
+// Reinitialize OAuth client with secret
+function initializeOAuthClient() {
+  oauth2Client = new google.auth.OAuth2(
+    GOOGLE_CLIENT_ID,
+    googleClientSecret,
+    REDIRECT_URI
+  );
+}
+
+// Slack configuration
+// Option 1: Use a pre-configured user token (skip OAuth)
+let slackUserToken = process.env.SLACK_USER_TOKEN || null;
+// Option 2: OAuth flow (requires app setup)
+let slackClientId = process.env.SLACK_CLIENT_ID || null;
+let slackClientSecret = process.env.SLACK_CLIENT_SECRET || null;
+const SLACK_REDIRECT_URI = process.env.SLACK_REDIRECT_URI || `${BACKEND_URL}/api/auth/slack/callback`;
+
+// Track preferred Slack auth mode per user: 'token' or 'oauth'
+const slackAuthMode = new Map();
+
+// OpenAI API configuration
+let openaiApiKey = process.env.OPENAI_API_KEY || null;
+const OPENAI_BASE_URL = 'https://api.openai.com/v1';
+
+// Load Slack credentials from Secret Manager
+async function loadSlackSecrets() {
+  const client = getSecretManagerClient();
+  if (!client) return;
+
+  // Load Slack User Token (for token mode)
+  if (!slackUserToken) {
+    try {
+      const [version] = await client.accessSecretVersion({
+        name: `projects/${GCP_PROJECT}/secrets/slack-user-token/versions/latest`
+      });
+      slackUserToken = version.payload.data.toString('utf8');
+      console.log('Loaded Slack user token from Secret Manager');
+    } catch (e) {
+      if (e.code !== 5) console.log('Could not load Slack user token:', e.message);
+    }
+  }
+
+  // Load Slack Client ID (for OAuth mode)
+  if (!slackClientId) {
+    try {
+      const [version] = await client.accessSecretVersion({
+        name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
+      });
+      slackClientId = version.payload.data.toString('utf8');
+      console.log('Loaded Slack client ID from Secret Manager');
+    } catch (e) {
+      if (e.code !== 5) console.log('Could not load Slack client ID:', e.message);
+    }
+  }
+
+  // Load Slack Client Secret (for OAuth mode)
+  if (!slackClientSecret) {
+    try {
+      const [version] = await client.accessSecretVersion({
+        name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
+      });
+      slackClientSecret = version.payload.data.toString('utf8');
+      console.log('Loaded Slack client secret from Secret Manager');
+    } catch (e) {
+      if (e.code !== 5) console.log('Could not load Slack client secret:', e.message);
+    }
+  }
+}
+
+// Load OpenAI API key from Secret Manager
+async function loadOpenAiSecret() {
+  if (openaiApiKey) return; // Already set from env
+
+  const client = getSecretManagerClient();
+  if (!client) return;
+
+  try {
+    const [version] = await client.accessSecretVersion({
+      name: `projects/${GCP_PROJECT}/secrets/openai-api-key/versions/latest`
+    });
+    openaiApiKey = version.payload.data.toString('utf8');
+    console.log('Loaded OpenAI API key from Secret Manager');
+  } catch (e) {
+    if (e.code !== 5) console.log('Could not load OpenAI API key:', e.message);
+  }
+}
+
+// Helper to get per-user Slack token path
+function getSlackTokensPath(username) {
+  if (!username) return null;
+  return path.join(__dirname, `.slack-tokens-${username}.json`);
+}
+
+// Slack token management
+async function loadSlackTokens(username) {
+  const tokensPath = getSlackTokensPath(username);
+  if (!tokensPath) return null;
+  try {
+    const data = await fs.readFile(tokensPath, 'utf-8');
+    return JSON.parse(data);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function saveSlackTokens(username, tokens) {
+  const tokensPath = getSlackTokensPath(username);
+  if (!tokensPath) throw new Error('Username required to save Slack tokens');
+  await fs.writeFile(tokensPath, JSON.stringify(tokens, null, 2), 'utf-8');
+}
+
+async function clearSlackTokens(username) {
+  const tokensPath = getSlackTokensPath(username);
+  if (!tokensPath) return;
+  try {
+    await fs.unlink(tokensPath);
+  } catch (e) {
+    // File may not exist
+  }
+}
+
+async function getSlackClient(username) {
+  const mode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
+
+  if (mode === 'token' && slackUserToken) {
+    // Use shared user token from Secret Manager
+    return new WebClient(slackUserToken);
+  }
+
+  // Use per-user OAuth tokens
+  const tokens = await loadSlackTokens(username);
+  if (!tokens || !tokens.access_token) return null;
+  return new WebClient(tokens.access_token);
+}
+
+// Helper functions for token management (per-user)
+async function loadTokens(username) {
+  const tokensPath = getTokensPath(username);
+  if (!tokensPath) return null;
+  try {
+    const data = await fs.readFile(tokensPath, 'utf-8');
+    return JSON.parse(data);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function saveTokens(username, tokens) {
+  const tokensPath = getTokensPath(username);
+  if (!tokensPath) throw new Error('Username required to save tokens');
+  await fs.writeFile(tokensPath, JSON.stringify(tokens, null, 2), 'utf-8');
+}
+
+async function clearTokens(username) {
+  const tokensPath = getTokensPath(username);
+  if (!tokensPath) return;
+  try {
+    await fs.unlink(tokensPath);
+  } catch (e) {
+    // File may not exist
+  }
+}
+
+async function getAuthenticatedClient(username) {
+  const tokens = await loadTokens(username);
+  if (!tokens) return null;
+
+  oauth2Client.setCredentials(tokens);
+
+  // Check if token is expired and refresh if needed
+  if (tokens.expiry_date && Date.now() >= tokens.expiry_date - 60000) {
+    try {
+      const { credentials } = await oauth2Client.refreshAccessToken();
+      await saveTokens(username, credentials);
+      oauth2Client.setCredentials(credentials);
+    } catch (e) {
+      console.error('Failed to refresh token:', e);
+      await clearTokens(username);
+      return null;
+    }
+  }
+
+  return oauth2Client;
+}
+
+// CORS configuration - restrict to known origins
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl)
+    if (!origin) return callback(null, true);
+
+    const allowedOrigins = [
+      FRONTEND_URL,
+      'http://localhost:5847',  // Local dev
+      'http://localhost:3001',  // Local backend
+    ];
+
+    // Also allow any *.spotify.net subdomain
+    if (origin.endsWith('.spotify.net')) {
+      return callback(null, true);
+    }
+
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    callback(new Error('Not allowed by CORS'));
+  },
+  credentials: true
+};
+app.use(cors(corsOptions));
+app.use(express.json());
+
+// SSE clients for live updates
+let clients = [];
+
+app.get('/api/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
+
+  clients.push(res);
+  req.on('close', () => {
+    clients = clients.filter(client => client !== res);
+  });
+});
+
+function broadcast(event, data) {
+  clients.forEach(client => {
+    client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  });
+}
+
+// File watcher for live updates
+let fileChangeTimeout = null;
+const watcher = chokidar.watch(WORKSPACE_ROOT, {
+  ignored: [
+    /(^|[\/\\])\../, // ignore dotfiles
+    /node_modules/,
+    /\.git/
+  ],
+  persistent: true,
+  ignoreInitial: true,
+  awaitWriteFinish: {
+    stabilityThreshold: 300,
+    pollInterval: 100
+  }
+});
+
+watcher.on('all', (event, filePath) => {
+  // Debounce rapid changes
+  if (fileChangeTimeout) clearTimeout(fileChangeTimeout);
+  fileChangeTimeout = setTimeout(() => {
+    console.log(`File ${event}: ${filePath}`);
+    broadcast('fileChange', { event, path: filePath, timestamp: Date.now() });
+  }, 500);
+});
+
+watcher.on('ready', () => {
+  console.log(`Watching for file changes in: ${WORKSPACE_ROOT}`);
+});
+
+// Refresh endpoint - triggers UI refresh
+app.post('/api/refresh', async (req, res) => {
+  try {
+    broadcast('refresh', { timestamp: Date.now() });
+    res.json({ success: true, message: 'Refresh triggered' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', mode: 'local' });
+});
+
+// Get workspace structure
+app.get('/api/structure', async (req, res) => {
+  try {
+    const structure = {
+      domains: [],
+      strategy: []
+    };
+
+    const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
+    const domains = await fs.readdir(domainsPath);
+
+    for (const domain of domains) {
+      const domainPath = path.join(domainsPath, domain);
+      const stat = await fs.stat(domainPath);
+      if (stat.isDirectory()) {
+        const domainData = {
+          name: domain,
+          path: `/domains/${domain}`,
+          folders: [],
+          activeBets: []
+        };
+
+        const contents = await fs.readdir(domainPath);
+        for (const item of contents) {
+          const itemPath = path.join(domainPath, item);
+          const itemStat = await fs.stat(itemPath);
+          if (itemStat.isDirectory()) {
+            domainData.folders.push({
+              name: item,
+              path: `/domains/${domain}/${item}`
+            });
+
+            // Get active bets
+            if (item === '01_active_bets') {
+              const bets = await fs.readdir(itemPath);
+              for (const bet of bets) {
+                const betPath = path.join(itemPath, bet);
+                const betStat = await fs.stat(betPath);
+                if (betStat.isDirectory()) {
+                  domainData.activeBets.push({
+                    name: bet,
+                    path: `/domains/${domain}/01_active_bets/${bet}`
+                  });
+                }
+              }
+            }
+          }
+        }
+        structure.domains.push(domainData);
+      }
+    }
+
+    // Get strategy files
+    const strategyPath = path.join(WORKSPACE_ROOT, '00_strategy');
+    try {
+      const strategyFiles = await fs.readdir(strategyPath);
+      for (const file of strategyFiles) {
+        // Filter out dot files (like .DS_Store, ._* Apple Double files)
+        if (file.endsWith('.md') && !file.startsWith('.')) {
+          structure.strategy.push({
+            name: file.replace('.md', ''),
+            path: `/00_strategy/${file}`
+          });
+        }
+      }
+    } catch (e) {
+      // Strategy folder may not exist
+    }
+
+    res.json(structure);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get file content
+app.get('/api/file', async (req, res) => {
+  try {
+    const content = await getFileContent(req.query.path);
+    res.json({ content, path: req.query.path });
+  } catch (error) {
+    res.status(404).json({ error: 'File not found' });
+  }
+});
+
+// Save file content
+app.post('/api/file', async (req, res) => {
+  try {
+    const filePath = path.join(WORKSPACE_ROOT, req.body.path);
+    await fs.writeFile(filePath, req.body.content, 'utf-8');
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get tasks
+app.get('/api/tasks', async (req, res) => {
+  try {
+    const content = await getFileContent('/tasks.md');
+    res.json({ content, path: '/tasks.md' });
+  } catch (error) {
+    res.status(404).json({ error: 'Tasks file not found' });
+  }
+});
+
+// Save tasks
+app.post('/api/tasks', async (req, res) => {
+  try {
+    const tasksPath = path.join(WORKSPACE_ROOT, 'tasks.md');
+    await fs.writeFile(tasksPath, req.body.content, 'utf-8');
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get all bets with status
+app.get('/api/bets', async (req, res) => {
+  try {
+    const bets = [];
+    const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
+    const domains = await fs.readdir(domainsPath);
+
+    for (const domain of domains) {
+      const betsPath = path.join(domainsPath, domain, '01_active_bets');
+      try {
+        const betDirs = await fs.readdir(betsPath);
+        for (const betDir of betDirs) {
+          const betPath = path.join(betsPath, betDir);
+          const stat = await fs.stat(betPath);
+          if (stat.isDirectory()) {
+            const bet = {
+              name: betDir,
+              domain,
+              path: `/domains/${domain}/01_active_bets/${betDir}`,
+              files: {},
+              priority: Infinity // Default to lowest priority
+            };
+
+            // Read bet files
+            const files = await fs.readdir(betPath);
+            for (const file of files) {
+              if (file.endsWith('.md')) {
+                const filePath = path.join(betPath, file);
+                const content = await fs.readFile(filePath, 'utf-8');
+                bet.files[file.replace('.md', '')] = content;
+
+                // Parse priority and owner from status.md frontmatter
+                if (file === 'status.md') {
+                  const parsed = matter(content);
+                  if (parsed.data.priority !== undefined) {
+                    bet.priority = parsed.data.priority;
+                  }
+                  if (parsed.data.owner !== undefined) {
+                    bet.owner = parsed.data.owner;
+                  }
+                }
+              }
+            }
+            bets.push(bet);
+          }
+        }
+      } catch (e) {
+        // No active bets in this domain
+      }
+    }
+
+    // Sort by priority (lower number = higher priority)
+    bets.sort((a, b) => a.priority - b.priority);
+
+    res.json(bets);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Update bet priorities
+app.post('/api/bets/priorities', async (req, res) => {
+  try {
+    const { priorities } = req.body; // Array of { path, priority }
+
+    for (const { path: betPath, priority } of priorities) {
+      const statusPath = path.join(WORKSPACE_ROOT, betPath, 'status.md');
+
+      try {
+        const content = await fs.readFile(statusPath, 'utf-8');
+        const parsed = matter(content);
+        parsed.data.priority = priority;
+        const updated = matter.stringify(parsed.content, parsed.data);
+        await fs.writeFile(statusPath, updated, 'utf-8');
+      } catch (e) {
+        console.error(`Failed to update priority for ${betPath}:`, e.message);
+      }
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get contradictions
+app.get('/api/contradictions', async (req, res) => {
+  try {
+    const contradictions = { detected: [], resolved: [] };
+    const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
+    const domains = await fs.readdir(domainsPath);
+
+    for (const domain of domains) {
+      const detectedPath = path.join(domainsPath, domain, '09_contradictions', 'detected.md');
+      const resolvedPath = path.join(domainsPath, domain, '09_contradictions', 'resolved.md');
+
+      try {
+        const detected = await fs.readFile(detectedPath, 'utf-8');
+        const hasDetectedEntries = detected.includes('## ') ||
+          (detected.trim() &&
+           !detected.trim().startsWith('# Detected Contradictions') &&
+           !detected.includes('Contradictions detected in documents'));
+        if (hasDetectedEntries) {
+          contradictions.detected.push({ domain, content: detected });
+        }
+      } catch (e) {}
+
+      try {
+        const resolved = await fs.readFile(resolvedPath, 'utf-8');
+        const hasResolvedEntries = resolved.includes('## ') ||
+          (resolved.trim() &&
+           !resolved.trim().startsWith('# Resolved Contradictions') &&
+           !resolved.includes('Contradictions that have been addressed'));
+        if (hasResolvedEntries) {
+          contradictions.resolved.push({ domain, content: resolved });
+        }
+      } catch (e) {}
+    }
+
+    res.json(contradictions);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get folder contents
+app.get('/api/folder', async (req, res) => {
+  try {
+    const folderPath = path.join(WORKSPACE_ROOT, req.query.path);
+    const items = await fs.readdir(folderPath);
+    const contents = [];
+
+    for (const item of items) {
+      const itemPath = path.join(folderPath, item);
+      const stat = await fs.stat(itemPath);
+      contents.push({
+        name: item,
+        path: `${req.query.path}/${item}`,
+        isDirectory: stat.isDirectory()
+      });
+    }
+
+    res.json(contents);
+  } catch (error) {
+    res.status(404).json({ error: 'Folder not found' });
+  }
+});
+
+// PM OS config directory (for storing app data that should be committed)
+// PM OS config directory - stored with the app, not the workspace
+const PM_OS_DIR = path.join(__dirname, '.pm-os');
+const METRICS_PRODUCTS_FILE = path.join(PM_OS_DIR, 'metrics-products.json');
+const SENT_MESSAGES_FILE = path.join(PM_OS_DIR, 'sent-messages.json');
+
+// Ensure PM OS config directory exists
+async function ensurePmOsDir() {
+  try {
+    await fs.mkdir(PM_OS_DIR, { recursive: true });
+  } catch (e) {
+    // Directory already exists
+  }
+}
+
+// Sent messages tracking
+async function loadSentMessages() {
+  try {
+    await ensurePmOsDir();
+    const content = await fs.readFile(SENT_MESSAGES_FILE, 'utf-8');
+    return JSON.parse(content);
+  } catch (e) {
+    return { messages: [] };
+  }
+}
+
+async function saveSentMessages(data) {
+  await ensurePmOsDir();
+  await fs.writeFile(SENT_MESSAGES_FILE, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+// Create a content hash for similarity checking
+function hashContent(text) {
+  const crypto = require('crypto');
+  return crypto.createHash('md5').update(text.toLowerCase().trim()).digest('hex');
+}
+
+// Metrics Products API
+app.get('/api/metrics/products', async (req, res) => {
+  try {
+    await ensurePmOsDir();
+    const content = await fs.readFile(METRICS_PRODUCTS_FILE, 'utf-8');
+    res.json(JSON.parse(content));
+  } catch (e) {
+    // File doesn't exist yet, return empty state
+    res.json({ products: [], activeProductId: null });
+  }
+});
+
+app.post('/api/metrics/products', async (req, res) => {
+  try {
+    await ensurePmOsDir();
+    await fs.writeFile(METRICS_PRODUCTS_FILE, JSON.stringify(req.body, null, 2), 'utf-8');
+    res.json({ success: true });
+  } catch (e) {
+    console.error('Failed to save metrics products:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Excalidraw API routes
+const EXCALIDRAW_DIR = path.join(WORKSPACE_ROOT, '.excalidraw');
+
+// Ensure excalidraw directory exists
+async function ensureExcalidrawDir() {
+  try {
+    await fs.mkdir(EXCALIDRAW_DIR, { recursive: true });
+  } catch (e) {
+    // Directory already exists
+  }
+}
+
+app.get('/api/excalidraw/list', async (req, res) => {
+  try {
+    await ensureExcalidrawDir();
+    const files = await fs.readdir(EXCALIDRAW_DIR);
+    const drawings = files
+      .filter(f => f.endsWith('.excalidraw'))
+      .map(f => f.replace('.excalidraw', ''));
+    res.json({ drawings });
+  } catch (e) {
+    res.json({ drawings: [] });
+  }
+});
+
+app.get('/api/excalidraw/load', async (req, res) => {
+  try {
+    const name = req.query.name;
+    if (!name) return res.status(400).json({ error: 'Name required' });
+
+    const filePath = path.join(EXCALIDRAW_DIR, `${name}.excalidraw`);
+    const content = await fs.readFile(filePath, 'utf-8');
+    res.json(JSON.parse(content));
+  } catch (e) {
+    res.status(404).json({ error: 'Drawing not found' });
+  }
+});
+
+app.post('/api/excalidraw/save', async (req, res) => {
+  try {
+    await ensureExcalidrawDir();
+    const { name, elements, appState } = req.body;
+    if (!name) return res.status(400).json({ error: 'Name required' });
+
+    const filePath = path.join(EXCALIDRAW_DIR, `${name}.excalidraw`);
+    await fs.writeFile(filePath, JSON.stringify({ elements, appState }, null, 2));
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.delete('/api/excalidraw/delete', async (req, res) => {
+  try {
+    const name = req.query.name;
+    if (!name) return res.status(400).json({ error: 'Name required' });
+
+    const filePath = path.join(EXCALIDRAW_DIR, `${name}.excalidraw`);
+    await fs.unlink(filePath);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Google OAuth routes
+app.get('/api/auth/google', async (req, res) => {
+  // Try to load secret if not already loaded
+  if (!googleClientSecret) {
+    await loadGoogleClientSecret();
+    if (googleClientSecret) {
+      initializeOAuthClient();
+    }
+  }
+
+  if (!googleClientSecret) {
+    return res.status(500).json({
+      error: 'Google OAuth not configured. Set GOOGLE_CLIENT_SECRET or add google-oauth-client-secret to Secret Manager.'
+    });
+  }
+
+  const username = req.query.user;
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const authUrl = oauth2Client.generateAuthUrl({
+    access_type: 'offline',
+    scope: ['https://www.googleapis.com/auth/calendar.readonly'],
+    prompt: 'consent',
+    state: username // Pass username through OAuth flow
+  });
+
+  res.redirect(authUrl);
+});
+
+app.get('/api/auth/google/callback', async (req, res) => {
+  const { code, error, state: username } = req.query;
+
+  if (error) {
+    return res.redirect(`${FRONTEND_URL}/?auth_error=${encodeURIComponent(error)}`);
+  }
+
+  if (!code) {
+    return res.redirect(`${FRONTEND_URL}/?auth_error=no_code`);
+  }
+
+  if (!username) {
+    return res.redirect(`${FRONTEND_URL}/?auth_error=no_username`);
+  }
+
+  try {
+    const { tokens } = await oauth2Client.getToken(code);
+    await saveTokens(username, tokens);
+    oauth2Client.setCredentials(tokens);
+    // Redirect back to frontend
+    res.redirect(`${FRONTEND_URL}/calendar`);
+  } catch (e) {
+    console.error('OAuth callback error:', e);
+    res.redirect(`${FRONTEND_URL}/?auth_error=${encodeURIComponent(e.message)}`);
+  }
+});
+
+app.get('/api/auth/google/status', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.json({ authenticated: false });
+  }
+  const client = await getAuthenticatedClient(username);
+  res.json({ authenticated: !!client });
+});
+
+app.post('/api/auth/google/logout', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+  await clearTokens(username);
+  res.json({ success: true });
+});
+
+// Calendar API
+app.get('/api/calendar/today', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getAuthenticatedClient(username);
+
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
+
+  try {
+    const calendar = google.calendar({ version: 'v3', auth: client });
+
+    // Get start and end of today in local timezone
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+
+    const response = await calendar.events.list({
+      calendarId: 'primary',
+      timeMin: startOfDay.toISOString(),
+      timeMax: endOfDay.toISOString(),
+      singleEvents: true,
+      orderBy: 'startTime'
+    });
+
+    const events = (response.data.items || []).map(event => ({
+      id: event.id,
+      summary: event.summary,
+      description: event.description,
+      location: event.location,
+      start: event.start.dateTime || event.start.date,
+      end: event.end.dateTime || event.end.date,
+      allDay: !event.start.dateTime,
+      hangoutLink: event.hangoutLink,
+      attendees: event.attendees ? event.attendees.map(a => ({
+        email: a.email,
+        displayName: a.displayName,
+        responseStatus: a.responseStatus
+      })) : []
+    }));
+
+    res.json({ events });
+  } catch (e) {
+    console.error('Calendar API error:', e);
+    if (e.code === 401) {
+      await clearTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Calendar week API
+app.get('/api/calendar/week', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getAuthenticatedClient(username);
+
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
+
+  try {
+    const calendar = google.calendar({ version: 'v3', auth: client });
+
+    const { start, end } = req.query;
+
+    if (!start || !end) {
+      return res.status(400).json({ error: 'start and end query parameters required' });
+    }
+
+    const response = await calendar.events.list({
+      calendarId: 'primary',
+      timeMin: start,
+      timeMax: end,
+      singleEvents: true,
+      orderBy: 'startTime'
+    });
+
+    const events = (response.data.items || []).map(event => ({
+      id: event.id,
+      summary: event.summary,
+      description: event.description,
+      location: event.location,
+      start: event.start.dateTime || event.start.date,
+      end: event.end.dateTime || event.end.date,
+      allDay: !event.start.dateTime,
+      hangoutLink: event.hangoutLink,
+      attendees: event.attendees ? event.attendees.map(a => ({
+        email: a.email,
+        displayName: a.displayName,
+        responseStatus: a.responseStatus
+      })) : []
+    }));
+
+    res.json({ events });
+  } catch (e) {
+    console.error('Calendar API error:', e);
+    if (e.code === 401) {
+      await clearTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Jira configuration
+const JIRA_BASE_URL = process.env.JIRA_BASE_URL || 'https://spotify.atlassian.net';
+
+// Get secret name for user's Jira token
+function getJiraSecretName(username) {
+  return `projects/${GCP_PROJECT}/secrets/jira-token-${username}`;
+}
+
+// Load Jira token for user from Secret Manager (with local fallback)
+async function loadJiraToken(username) {
+  if (!username) return null;
+
+  const client = getSecretManagerClient();
+  if (client) {
+    try {
+      const secretName = `${getJiraSecretName(username)}/versions/latest`;
+      const [version] = await client.accessSecretVersion({ name: secretName });
+      return version.payload.data.toString('utf8');
+    } catch (e) {
+      if (e.code === 5) {
+        // NOT_FOUND - secret doesn't exist, that's ok
+        return null;
+      }
+      console.log('Secret Manager error, trying local fallback:', e.message);
+    }
+  }
+
+  // Local fallback
+  const tokenPath = path.join(__dirname, `.jira-token-${username}.json`);
+  try {
+    const data = await fs.readFile(tokenPath, 'utf8');
+    return JSON.parse(data).token;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Save Jira token for user to Secret Manager (with local fallback)
+async function saveJiraToken(username, token) {
+  if (!username) return false;
+
+  const client = getSecretManagerClient();
+  if (client) {
+    try {
+      const secretName = getJiraSecretName(username);
+      const parent = `projects/${GCP_PROJECT}`;
+
+      // Try to create the secret first (if it doesn't exist)
+      try {
+        await client.createSecret({
+          parent,
+          secretId: `jira-token-${username}`,
+          secret: {
+            replication: { automatic: {} }
+          }
+        });
+      } catch (e) {
+        if (e.code !== 6) { // ALREADY_EXISTS is ok
+          throw e;
+        }
+      }
+
+      // Add the new version
+      await client.addSecretVersion({
+        parent: secretName,
+        payload: { data: Buffer.from(token, 'utf8') }
+      });
+
+      console.log(`Saved Jira token to Secret Manager for ${username}`);
+      return true;
+    } catch (e) {
+      console.log('Secret Manager error, trying local fallback:', e.message);
+    }
+  }
+
+  // Local fallback
+  const tokenPath = path.join(__dirname, `.jira-token-${username}.json`);
+  try {
+    await fs.writeFile(tokenPath, JSON.stringify({ token }, null, 2));
+    return true;
+  } catch (e) {
+    console.error('Error saving Jira token:', e);
+    return false;
+  }
+}
+
+// Delete Jira token for user
+async function deleteJiraToken(username) {
+  if (!username) return;
+
+  const client = getSecretManagerClient();
+  if (client) {
+    try {
+      await client.deleteSecret({ name: getJiraSecretName(username) });
+      console.log(`Deleted Jira token from Secret Manager for ${username}`);
+      return;
+    } catch (e) {
+      if (e.code !== 5) { // NOT_FOUND is ok
+        console.log('Secret Manager delete error:', e.message);
+      }
+    }
+  }
+
+  // Local fallback
+  const tokenPath = path.join(__dirname, `.jira-token-${username}.json`);
+  try {
+    await fs.unlink(tokenPath);
+  } catch (e) {
+    // File may not exist
+  }
+}
+
+// Helper to extract Jira ticket from status.md content
+function extractJiraTicket(content) {
+  const match = content.match(/\*\*Jira Ticket:\*\*\s*([A-Z]+-\d+)/i);
+  return match ? match[1] : null;
+}
+
+// Helper to generate Jira update text from status.md (structured format for internal tracking)
+function generateJiraUpdateText(betName, content) {
+  const parts = [];
+
+  // Extract current status section
+  const statusMatch = content.match(/## Current Status\s+([\s\S]*?)(?=\n##|$)/);
+  let phase = null;
+  let summaryPoints = [];
+
+  if (statusMatch) {
+    const statusSection = statusMatch[1].trim();
+    // Extract phase
+    const phaseMatch = statusSection.match(/\*\*Phase:\*\*\s*(.+)/);
+    if (phaseMatch) {
+      phase = phaseMatch[1].trim();
+    }
+    // Extract summary bullet points
+    const summaryMatch = statusSection.match(/\*\*Summary:\*\*\s*([\s\S]*?)(?=\n\n|$)/);
+    if (summaryMatch) {
+      summaryPoints = summaryMatch[1].split('\n')
+        .filter(l => l.trim().startsWith('-'))
+        .map(l => l.replace(/^-\s*/, '').trim());
+    }
+  }
+
+  // Extract next steps/milestones
+  let nextSteps = [];
+  const nextMatch = content.match(/## Next (?:Steps|Milestones)\s+([\s\S]*?)(?=\n##|$)/);
+  if (nextMatch) {
+    const nextSection = nextMatch[1].trim();
+    const immediateMatch = nextSection.match(/### (?:Immediate|Near-Term)[^\n]*\s+([\s\S]*?)(?=\n###|$)/);
+    if (immediateMatch) {
+      nextSteps = immediateMatch[1].split('\n')
+        .filter(l => l.trim().match(/^\d+\./))
+        .map(item => item.replace(/^\d+\.\s*\*\*([^*]+)\*\*.*/, '$1').replace(/^\d+\.\s*/, '').trim())
+        .slice(0, 3);
+    }
+  }
+
+  // Extract blockers
+  let blockers = [];
+  const blockerMatch = content.match(/## Blockers\s+([\s\S]*?)(?=\n##|$)/);
+  if (blockerMatch) {
+    const blockerSection = blockerMatch[1].trim();
+    if (!blockerSection.includes('None currently') && !blockerSection.match(/\|\s*—\s*\|\s*—\s*\|/)) {
+      const blockerRows = blockerSection.split('\n').filter(l => l.includes('|') && !l.includes('---') && !l.includes('Blocker'));
+      blockers = blockerRows.filter(r => !r.includes('—')).map(row => {
+        const cols = row.split('|').filter(c => c.trim());
+        return cols.length >= 2 ? cols[0].trim() : null;
+      }).filter(Boolean);
+    }
+  }
+
+  // Build structured Jira update
+  if (phase) {
+    parts.push(`*Phase:* ${phase}`);
+  }
+
+  if (summaryPoints.length > 0) {
+    parts.push('*Progress:*');
+    summaryPoints.forEach(point => {
+      parts.push(`• ${point}`);
+    });
+  }
+
+  if (nextSteps.length > 0) {
+    parts.push('*Next Steps:*');
+    nextSteps.forEach(step => {
+      parts.push(`• ${step}`);
+    });
+  }
+
+  if (blockers.length > 0) {
+    parts.push('*Blockers:*');
+    blockers.forEach(blocker => {
+      parts.push(`• ${blocker}`);
+    });
+  }
+
+  return parts.join('\n');
+}
+
+// Helper to generate Slack update text with product context (assumes reader has NO context)
+async function generateSlackUpdateText(betName, domain, statusContent, problemContent) {
+  // Format bet name for display (convert kebab-case to title)
+  const formatBetName = (name) => {
+    return name.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  };
+
+  const betDisplayName = formatBetName(betName);
+  const parts = [];
+
+  // Extract problem context from problem_frame.md
+  let problemContext = '';
+  if (problemContent) {
+    // Try to get problem statement
+    const problemMatch = problemContent.match(/## Problem Statement\s+([\s\S]*?)(?=\n##|$)/);
+    if (problemMatch) {
+      // Get first 1-2 sentences of the problem statement
+      const problemText = problemMatch[1].trim()
+        .split('\n')
+        .filter(l => l.trim() && !l.startsWith('-') && !l.startsWith('*'))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      // Take first sentence or first 150 chars
+      const firstSentence = problemText.match(/^[^.!?]+[.!?]/);
+      problemContext = firstSentence ? firstSentence[0] : problemText.substring(0, 150) + '...';
+    }
+  }
+
+  // Extract current status section
+  const statusMatch = statusContent.match(/## Current Status\s+([\s\S]*?)(?=\n##|$)/);
+  let phase = null;
+  let summaryPoints = [];
+
+  if (statusMatch) {
+    const statusSection = statusMatch[1].trim();
+    // Extract phase
+    const phaseMatch = statusSection.match(/\*\*Phase:\*\*\s*(.+)/);
+    if (phaseMatch) {
+      phase = phaseMatch[1].trim();
+    }
+    // Extract summary bullet points
+    const summaryMatch = statusSection.match(/\*\*Summary:\*\*\s*([\s\S]*?)(?=\n\n|$)/);
+    if (summaryMatch) {
+      summaryPoints = summaryMatch[1].split('\n')
+        .filter(l => l.trim().startsWith('-'))
+        .map(l => l.replace(/^-\s*/, '').trim());
+    }
+  }
+
+  // Extract next steps/milestones
+  let nextSteps = [];
+  const nextMatch = statusContent.match(/## Next (?:Steps|Milestones)\s+([\s\S]*?)(?=\n##|$)/);
+  if (nextMatch) {
+    const nextSection = nextMatch[1].trim();
+    const immediateMatch = nextSection.match(/### (?:Immediate|Near-Term)[^\n]*\s+([\s\S]*?)(?=\n###|$)/);
+    if (immediateMatch) {
+      nextSteps = immediateMatch[1].split('\n')
+        .filter(l => l.trim().match(/^\d+\./))
+        .map(item => item.replace(/^\d+\.\s*\*\*([^*]+)\*\*.*/, '$1').replace(/^\d+\.\s*/, '').trim())
+        .slice(0, 2);
+    }
+  }
+
+  // Extract blockers
+  let blockers = [];
+  const blockerMatch = statusContent.match(/## Blockers\s+([\s\S]*?)(?=\n##|$)/);
+  if (blockerMatch) {
+    const blockerSection = blockerMatch[1].trim();
+    if (!blockerSection.includes('None currently') && !blockerSection.match(/\|\s*—\s*\|\s*—\s*\|/)) {
+      const blockerRows = blockerSection.split('\n').filter(l => l.includes('|') && !l.includes('---') && !l.includes('Blocker'));
+      blockers = blockerRows.filter(r => !r.includes('—')).map(row => {
+        const cols = row.split('|').filter(c => c.trim());
+        return cols.length >= 2 ? cols[0].trim() : null;
+      }).filter(Boolean);
+    }
+  }
+
+  // Build Slack update with context
+  // Opening line with context about WHAT this is
+  if (problemContext) {
+    parts.push(`*${betDisplayName}* (${domain}): ${problemContext}`);
+  } else {
+    parts.push(`*${betDisplayName}* (${domain}):`);
+  }
+
+  // Current status
+  if (phase) {
+    parts.push(`We're in the ${phase.toLowerCase()} phase.`);
+  }
+
+  // Summary as natural prose
+  if (summaryPoints.length > 0) {
+    const summaryText = summaryPoints.slice(0, 2).join(' ');
+    parts.push(summaryText);
+  }
+
+  // Next steps briefly
+  if (nextSteps.length > 0) {
+    parts.push(`Next: ${nextSteps.join(', then ')}.`);
+  }
+
+  // Blockers if any
+  if (blockers.length > 0) {
+    parts.push(`Blocked on: ${blockers.join('; ')}.`);
+  }
+
+  return parts.join(' ');
+}
+
+// Jira token management endpoints
+app.get('/api/jira/status', async (req, res) => {
+  const username = req.query.user;
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const token = await loadJiraToken(username);
+  res.json({
+    authenticated: !!token,
+    email: token ? `${username}@spotify.com` : null
+  });
+});
+
+app.post('/api/jira/token', express.json(), async (req, res) => {
+  const { user, token } = req.body;
+  if (!user || !token) {
+    return res.status(400).json({ error: 'User and token required' });
+  }
+
+  if (await saveJiraToken(user, token)) {
+    res.json({ success: true });
+  } else {
+    res.status(500).json({ error: 'Failed to save token' });
+  }
+});
+
+app.post('/api/jira/logout', async (req, res) => {
+  const username = req.query.user;
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  await deleteJiraToken(username);
+  res.json({ success: true });
+});
+
+// Get all bets with Jira tickets for reporting
+app.get('/api/report/preview', async (req, res) => {
+  try {
+    const reports = [];
+    const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
+    const domains = await fs.readdir(domainsPath);
+
+    for (const domain of domains) {
+      const betsPath = path.join(domainsPath, domain, '01_active_bets');
+      try {
+        const betDirs = await fs.readdir(betsPath);
+        for (const betDir of betDirs) {
+          const statusPath = path.join(betsPath, betDir, 'status.md');
+          try {
+            const content = await fs.readFile(statusPath, 'utf-8');
+            const jiraTicket = extractJiraTicket(content);
+
+            if (jiraTicket && jiraTicket !== 'FTI-XXX') {
+              const updateText = generateJiraUpdateText(betDir, content);
+              reports.push({
+                bet: betDir,
+                domain,
+                jiraTicket,
+                updateText,
+                statusPath: `/domains/${domain}/01_active_bets/${betDir}/status.md`
+              });
+            }
+          } catch (e) {
+            // No status.md file
+          }
+        }
+      } catch (e) {
+        // No active bets in this domain
+      }
+    }
+
+    res.json({ reports });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Send updates to Jira
+app.post('/api/report/send', async (req, res) => {
+  const { tickets, dryRun, user } = req.body; // tickets: [{ jiraTicket, updateText }]
+
+  if (!user) {
+    return res.status(400).json({ error: 'User required' });
+  }
+
+  const jiraToken = await loadJiraToken(user);
+  if (!jiraToken) {
+    return res.status(401).json({
+      error: 'Jira not configured. Please add your API token.'
+    });
+  }
+
+  // Derive email from username
+  const jiraEmail = `${user}@spotify.com`;
+  const results = [];
+
+  for (const ticket of tickets) {
+    if (dryRun) {
+      results.push({
+        jiraTicket: ticket.jiraTicket,
+        success: true,
+        dryRun: true,
+        message: 'Would post update (dry run)'
+      });
+      continue;
+    }
+
+    try {
+      const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+      const response = await fetch(`${JIRA_BASE_URL}/rest/api/2/issue/${ticket.jiraTicket}/comment`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Basic ${auth}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ body: ticket.updateText })
+      });
+
+      if (response.ok) {
+        // Record the sent message
+        try {
+          const data = await loadSentMessages();
+          data.messages.push({
+            id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+            type: 'jira-comment',
+            destination: ticket.jiraTicket,
+            contentHash: hashContent(ticket.updateText),
+            contentPreview: ticket.updateText.substring(0, 200),
+            betName: ticket.bet || null,
+            domain: ticket.domain || null,
+            user: user,
+            timestamp: Date.now()
+          });
+          if (data.messages.length > 500) {
+            data.messages = data.messages.slice(-500);
+          }
+          await saveSentMessages(data);
+        } catch (e) {
+          console.error('Error recording Jira message:', e);
+        }
+
+        results.push({
+          jiraTicket: ticket.jiraTicket,
+          success: true,
+          message: 'Update posted successfully'
+        });
+      } else {
+        const errorText = await response.text();
+        results.push({
+          jiraTicket: ticket.jiraTicket,
+          success: false,
+          message: `Failed: ${response.status} - ${errorText}`
+        });
+      }
+    } catch (e) {
+      results.push({
+        jiraTicket: ticket.jiraTicket,
+        success: false,
+        message: `Error: ${e.message}`
+      });
+    }
+  }
+
+  res.json({ results });
+});
+
+// Slack OAuth routes
+app.get('/api/auth/slack', (req, res) => {
+  if (!slackClientId || !slackClientSecret) {
+    return res.status(500).json({
+      error: 'Slack OAuth not configured. Add slack-client-id and slack-client-secret to Secret Manager or set environment variables.'
+    });
+  }
+
+  const username = req.query.user;
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const scopes = ['chat:write', 'channels:read', 'groups:read', 'users:read'];
+  const authUrl = `https://slack.com/oauth/v2/authorize?client_id=${slackClientId}&user_scope=${scopes.join(',')}&redirect_uri=${encodeURIComponent(SLACK_REDIRECT_URI)}&state=${encodeURIComponent(username)}`;
+
+  res.redirect(authUrl);
+});
+
+app.get('/api/auth/slack/callback', async (req, res) => {
+  const { code, error, state: username } = req.query;
+
+  if (error) {
+    return res.redirect(`${FRONTEND_URL}/slack?auth_error=${encodeURIComponent(error)}`);
+  }
+
+  if (!code) {
+    return res.redirect(`${FRONTEND_URL}/slack?auth_error=no_code`);
+  }
+
+  if (!username) {
+    return res.redirect(`${FRONTEND_URL}/slack?auth_error=no_username`);
+  }
+
+  try {
+    // Exchange code for access token
+    const response = await fetch('https://slack.com/api/oauth.v2.access', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: new URLSearchParams({
+        client_id: slackClientId,
+        client_secret: slackClientSecret,
+        code,
+        redirect_uri: SLACK_REDIRECT_URI
+      })
+    });
+
+    const data = await response.json();
+
+    if (!data.ok) {
+      throw new Error(data.error || 'Failed to get access token');
+    }
+
+    // Save user token (authed_user contains the user token)
+    const tokens = {
+      access_token: data.authed_user.access_token,
+      user_id: data.authed_user.id,
+      team_id: data.team.id,
+      team_name: data.team.name
+    };
+
+    await saveSlackTokens(username, tokens);
+
+    res.redirect(`${FRONTEND_URL}/slack`);
+  } catch (e) {
+    console.error('Slack OAuth callback error:', e);
+    res.redirect(`${FRONTEND_URL}/slack?auth_error=${encodeURIComponent(e.message)}`);
+  }
+});
+
+app.get('/api/auth/slack/status', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  const currentMode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
+
+  // Check what modes are available
+  const tokenAvailable = !!slackUserToken;
+  const oauthAvailable = !!(slackClientId && slackClientSecret);
+
+  // Check if authenticated based on current mode
+  let authenticated = false;
+  let teamName = null;
+
+  if (currentMode === 'token' && slackUserToken) {
+    authenticated = true;
+    teamName = 'Shared token';
+  } else if (username) {
+    const tokens = await loadSlackTokens(username);
+    authenticated = !!tokens?.access_token;
+    teamName = tokens?.team_name || null;
+  }
+
+  res.json({
+    authenticated,
+    teamName,
+    mode: currentMode,
+    tokenAvailable,
+    oauthAvailable
+  });
+});
+
+// Switch Slack auth mode
+app.post('/api/auth/slack/mode', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+  const { mode } = req.body;
+
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  if (mode !== 'token' && mode !== 'oauth') {
+    return res.status(400).json({ error: 'Mode must be "token" or "oauth"' });
+  }
+
+  // Validate mode is available
+  if (mode === 'token' && !slackUserToken) {
+    return res.status(400).json({ error: 'Token mode not available - no user token configured' });
+  }
+
+  if (mode === 'oauth' && (!slackClientId || !slackClientSecret)) {
+    return res.status(400).json({ error: 'OAuth mode not available - client credentials not configured' });
+  }
+
+  slackAuthMode.set(username, mode);
+  res.json({ success: true, mode });
+});
+
+app.post('/api/auth/slack/logout', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+  await clearSlackTokens(username);
+  res.json({ success: true });
+});
+
+// Slack API routes
+app.get('/api/slack/channels', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getSlackClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated with Slack' });
+  }
+
+  try {
+    // Get public channels
+    const publicChannels = await client.conversations.list({
+      types: 'public_channel',
+      exclude_archived: true,
+      limit: 200
+    });
+
+    // Get private channels (groups)
+    let privateChannels = { channels: [] };
+    try {
+      privateChannels = await client.conversations.list({
+        types: 'private_channel',
+        exclude_archived: true,
+        limit: 200
+      });
+    } catch (e) {
+      // User may not have groups:read scope
+      console.log('Could not fetch private channels:', e.message);
+    }
+
+    const channels = [
+      ...(publicChannels.channels || []).map(c => ({
+        id: c.id,
+        name: c.name,
+        isPrivate: false,
+        memberCount: c.num_members
+      })),
+      ...(privateChannels.channels || []).map(c => ({
+        id: c.id,
+        name: c.name,
+        isPrivate: true,
+        memberCount: c.num_members
+      }))
+    ].sort((a, b) => a.name.localeCompare(b.name));
+
+    res.json({ channels });
+  } catch (e) {
+    console.error('Slack channels error:', e);
+    if (e.data?.error === 'token_revoked' || e.data?.error === 'invalid_auth') {
+      await clearSlackTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    if (e.data?.error === 'missing_scope') {
+      return res.json({ channels: [], error: 'missing_scope', needed: e.data.needed });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/slack/send', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const { channel, text, blocks } = req.body;
+  if (!channel || !text) {
+    return res.status(400).json({ error: 'Channel and text are required' });
+  }
+
+  const client = await getSlackClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated with Slack' });
+  }
+
+  try {
+    const result = await client.chat.postMessage({
+      channel,
+      text,
+      blocks,
+      unfurl_links: false,
+      unfurl_media: false
+    });
+
+    res.json({
+      success: true,
+      ts: result.ts,
+      channel: result.channel
+    });
+  } catch (e) {
+    console.error('Slack send error:', e);
+    if (e.data?.error === 'token_revoked' || e.data?.error === 'invalid_auth') {
+      await clearSlackTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// AI draft generation for thought leadership
+app.post('/api/slack/draft', async (req, res) => {
+  if (!openaiApiKey) {
+    return res.status(500).json({
+      error: 'OpenAI API not configured. Add openai-api-key to Secret Manager.'
+    });
+  }
+
+  const { topic, promptType, context } = req.body;
+  if (!topic) {
+    return res.status(400).json({ error: 'Topic is required' });
+  }
+
+  const promptTemplates = {
+    insight: `You are a senior product manager at a tech company. Write a short, insightful Slack message (2-3 sentences) sharing a key insight about: ${topic}
+
+The tone should be professional but conversational, like sharing with colleagues. Don't use bullet points - write in flowing prose. Be specific and actionable.
+
+${context ? `Context from recent work:\n${context}\n\nUse this context to ground your insight.` : ''}
+
+Write only the message text, no preamble or explanation.`,
+
+    reflection: `You are a senior product manager at a tech company. Write a thoughtful Slack message (2-4 sentences) reflecting on: ${topic}
+
+Share what you've learned or how your thinking has evolved. Be authentic and specific. The tone should be reflective but not overly formal.
+
+${context ? `Context from recent work:\n${context}\n\nUse this context to inform your reflection.` : ''}
+
+Write only the message text, no preamble or explanation.`,
+
+    update: `You are a senior product manager at a tech company. Write a brief Slack update (2-3 sentences) about: ${topic}
+
+Be concise and informative. Focus on what matters - progress, learnings, or next steps. Avoid corporate jargon.
+
+${context ? `Context from recent work:\n${context}\n\nUse this context to inform your update.` : ''}
+
+Write only the message text, no preamble or explanation.`,
+
+    question: `You are a senior product manager at a tech company. Write a thought-provoking Slack message (1-2 sentences) posing a question about: ${topic}
+
+The question should spark discussion and show genuine curiosity. Don't make it rhetorical - make it something you'd actually want colleagues to weigh in on.
+
+${context ? `Context from recent work:\n${context}\n\nUse this context to frame your question.` : ''}
+
+Write only the message text, no preamble or explanation.`
+  };
+
+  const prompt = promptTemplates[promptType] || promptTemplates.insight;
+
+  try {
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4-turbo',
+        max_tokens: 300,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`AI Gateway error: ${response.status} - ${errorText}`);
+    }
+
+    const data = await response.json();
+    const draft = data.choices[0].message.content;
+    res.json({ draft });
+  } catch (e) {
+    console.error('AI Gateway error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// AI message refinement
+app.post('/api/slack/refine', async (req, res) => {
+  if (!openaiApiKey) {
+    return res.status(500).json({
+      error: 'OpenAI API not configured. Add openai-api-key to Secret Manager.'
+    });
+  }
+
+  const { message, prompt: userPrompt } = req.body;
+  if (!message) {
+    return res.status(400).json({ error: 'Message is required' });
+  }
+
+  // If user provided a specific refinement prompt, use that
+  // Otherwise use the default improvement prompt
+  let prompt;
+  if (userPrompt && userPrompt.trim()) {
+    prompt = `You are helping refine a Slack message. Apply the user's instructions to improve the message.
+
+Current message:
+${message}
+
+User's refinement instructions: ${userPrompt}
+
+Guidelines:
+- Apply the user's instructions precisely
+- Keep the message concise unless asked for more detail
+- Maintain a professional but conversational tone
+- Preserve important information unless asked to remove it
+- Assume the reader may not know context - include it if it was there before
+
+Write only the refined message, nothing else.`;
+  } else {
+    prompt = `You are a senior product manager at a tech company. Improve this Slack message to be more clear, professional, and impactful while keeping the same meaning and intent.
+
+Original message:
+${message}
+
+Guidelines:
+- Assume the reader knows nothing about your products, projects, or acronyms - add brief context where needed
+- Spell out acronyms on first use or add a brief explanation
+- Keep it concise but complete - context shouldn't make it verbose
+- Use professional but conversational tone
+- Remove filler words and redundancy
+- Make key points stand out
+- Keep the same voice and intent as the original
+- Don't add emoji unless the original had them
+- If mentioning a project or product name, add a one-line description of what it is
+
+Write only the improved message, nothing else.`;
+  }
+
+  try {
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4-turbo',
+        max_tokens: 500,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`AI Gateway error: ${response.status} - ${errorText}`);
+    }
+
+    const data = await response.json();
+    const refined = data.choices[0].message.content;
+    res.json({ refined });
+  } catch (e) {
+    console.error('AI Gateway error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Regenerate bet update using AI
+app.post('/api/slack/regenerate-update', async (req, res) => {
+  if (!openaiApiKey) {
+    return res.status(500).json({
+      error: 'OpenAI API not configured. Add openai-api-key to Secret Manager.'
+    });
+  }
+
+  const { domain, bet } = req.body;
+  if (!domain || !bet) {
+    return res.status(400).json({ error: 'Domain and bet are required' });
+  }
+
+  try {
+    // Read bet files to get context
+    const betPath = `domains/${domain}/01_active_bets/${bet}`;
+
+    const safeReadFile = async (filePath) => {
+      try {
+        return await getFileContent(filePath);
+      } catch (e) {
+        return '';
+      }
+    };
+
+    const statusContent = await safeReadFile(`${betPath}/status.md`);
+    const hypothesisContent = await safeReadFile(`${betPath}/hypothesis.md`);
+    const problemContent = await safeReadFile(`${betPath}/problem_frame.md`);
+
+    const prompt = `You are a senior product manager writing a brief Slack status update for a product bet. Generate a concise update (2-4 sentences) that communicates progress, learnings, and next steps.
+
+Bet Name: ${bet}
+Domain: ${domain}
+
+Status file content:
+${statusContent || 'No status file found'}
+
+Hypothesis:
+${hypothesisContent || 'No hypothesis file found'}
+
+Problem Frame:
+${problemContent || 'No problem frame found'}
+
+Guidelines:
+- Be concise and specific
+- Focus on what changed, what was learned, and what's next
+- Use professional but conversational tone
+- Assume the reader knows nothing about this bet - include brief context
+- Don't use bullet points - write in flowing prose
+- Highlight any blockers or decisions needed
+
+Write only the update text, nothing else.`;
+
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4-turbo',
+        max_tokens: 400,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`AI Gateway error: ${response.status} - ${errorText}`);
+    }
+
+    const data = await response.json();
+    const updateText = data.choices[0].message.content;
+    res.json({ updateText });
+  } catch (e) {
+    console.error('Regenerate update error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Refine bet update with a prompt
+app.post('/api/slack/refine-update', async (req, res) => {
+  if (!openaiApiKey) {
+    return res.status(500).json({
+      error: 'OpenAI API not configured. Add openai-api-key to Secret Manager.'
+    });
+  }
+
+  const { currentUpdate, prompt, betName, domain } = req.body;
+  if (!currentUpdate || !prompt) {
+    return res.status(400).json({ error: 'Current update and prompt are required' });
+  }
+
+  try {
+    const aiPrompt = `You are helping refine a Slack status update for a product bet. Apply the user's refinement instructions to improve the update.
+
+Current update:
+${currentUpdate}
+
+Bet: ${betName || 'Unknown'}
+Domain: ${domain || 'Unknown'}
+
+User's refinement instructions: ${prompt}
+
+Guidelines:
+- Apply the user's instructions precisely
+- Keep the update concise (2-4 sentences unless asked for more)
+- Maintain a professional but conversational tone
+- Preserve important information unless asked to remove it
+- The reader may not know this product - include context if it was there before
+
+Write only the refined update text, nothing else.`;
+
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4-turbo',
+        max_tokens: 500,
+        messages: [{ role: 'user', content: aiPrompt }]
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`AI Gateway error: ${response.status} - ${errorText}`);
+    }
+
+    const data = await response.json();
+    const updateText = data.choices[0].message.content;
+    res.json({ updateText });
+  } catch (e) {
+    console.error('Refine update error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get DMs and mentions from Slack
+app.get('/api/slack/inbox', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getSlackClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated with Slack' });
+  }
+
+  try {
+    const messages = [];
+
+    // Get the authenticated user's ID
+    const authTest = await client.auth.test();
+    const userId = authTest.user_id;
+
+    // Get DM conversations (IMs)
+    const ims = await client.conversations.list({
+      types: 'im',
+      exclude_archived: true,
+      limit: 50
+    });
+
+    // Get recent messages from each DM
+    for (const im of (ims.channels || []).slice(0, 10)) {
+      try {
+        const history = await client.conversations.history({
+          channel: im.id,
+          limit: 5
+        });
+
+        // Get user info for the DM partner
+        let userName = 'Unknown User';
+        try {
+          const userInfo = await client.users.info({ user: im.user });
+          userName = userInfo.user.real_name || userInfo.user.name;
+        } catch (e) {
+          // Ignore user lookup errors
+        }
+
+        for (const msg of (history.messages || [])) {
+          // Only include messages from others (not from the current user)
+          if (msg.user && msg.user !== userId && msg.text) {
+            messages.push({
+              id: msg.ts,
+              type: 'dm',
+              channelId: im.id,
+              channelName: userName,
+              text: msg.text,
+              userId: msg.user,
+              userName: userName,
+              timestamp: parseFloat(msg.ts) * 1000,
+              threadTs: msg.thread_ts
+            });
+          }
+        }
+      } catch (e) {
+        console.log(`Could not fetch history for IM ${im.id}:`, e.message);
+      }
+    }
+
+    // Get public channels the user is a member of to check for mentions
+    const memberChannels = await client.users.conversations({
+      types: 'public_channel,private_channel',
+      exclude_archived: true,
+      limit: 50
+    });
+
+    // Search for mentions in recent channel history
+    for (const channel of (memberChannels.channels || []).slice(0, 10)) {
+      try {
+        const history = await client.conversations.history({
+          channel: channel.id,
+          limit: 20
+        });
+
+        for (const msg of (history.messages || [])) {
+          // Check if message mentions the current user
+          if (msg.text && msg.text.includes(`<@${userId}>`) && msg.user !== userId) {
+            let userName = 'Unknown User';
+            try {
+              const userInfo = await client.users.info({ user: msg.user });
+              userName = userInfo.user.real_name || userInfo.user.name;
+            } catch (e) {
+              // Ignore user lookup errors
+            }
+
+            messages.push({
+              id: msg.ts,
+              type: 'mention',
+              channelId: channel.id,
+              channelName: channel.name,
+              isPrivate: channel.is_private,
+              text: msg.text,
+              userId: msg.user,
+              userName: userName,
+              timestamp: parseFloat(msg.ts) * 1000,
+              threadTs: msg.thread_ts
+            });
+          }
+        }
+      } catch (e) {
+        console.log(`Could not fetch history for channel ${channel.id}:`, e.message);
+      }
+    }
+
+    // Sort by timestamp (newest first)
+    messages.sort((a, b) => b.timestamp - a.timestamp);
+
+    // Limit to most recent 50 messages
+    res.json({ messages: messages.slice(0, 50), userId });
+  } catch (e) {
+    console.error('Slack inbox error:', e);
+    if (e.data?.error === 'token_revoked' || e.data?.error === 'invalid_auth') {
+      await clearSlackTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    if (e.data?.error === 'missing_scope') {
+      return res.json({ messages: [], error: 'missing_scope', needed: e.data.needed });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Generate AI response for a Slack message
+app.post('/api/slack/suggest-reply', async (req, res) => {
+  if (!openaiApiKey) {
+    return res.status(500).json({
+      error: 'OpenAI API not configured. Add openai-api-key to Secret Manager.'
+    });
+  }
+
+  const { messageText, messageContext, senderName, channelType } = req.body;
+  if (!messageText) {
+    return res.status(400).json({ error: 'Message text is required' });
+  }
+
+  const contextType = channelType === 'dm' ? 'direct message' : 'channel mention';
+
+  const prompt = `You are a senior product manager at a tech company. Someone sent you the following ${contextType} on Slack.
+
+From: ${senderName || 'a colleague'}
+Message: "${messageText}"
+
+${messageContext ? `Additional context:\n${messageContext}\n` : ''}
+
+Write a helpful, professional reply that:
+- Is appropriate for Slack (concise, conversational)
+- Addresses the question or request directly
+- Is friendly but not overly casual
+- Is 1-3 sentences unless more detail is needed
+
+Write only the reply text, no preamble or explanation.`;
+
+  try {
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4-turbo',
+        max_tokens: 300,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`AI Gateway error: ${response.status} - ${errorText}`);
+    }
+
+    const data = await response.json();
+    const reply = data.choices[0].message.content;
+    res.json({ reply });
+  } catch (e) {
+    console.error('AI Gateway error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Reply to a message or thread
+app.post('/api/slack/reply', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const { channel, text, threadTs } = req.body;
+  if (!channel || !text) {
+    return res.status(400).json({ error: 'Channel and text are required' });
+  }
+
+  const client = await getSlackClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated with Slack' });
+  }
+
+  try {
+    const result = await client.chat.postMessage({
+      channel,
+      text,
+      thread_ts: threadTs, // Reply in thread if provided
+      unfurl_links: false,
+      unfurl_media: false
+    });
+
+    res.json({
+      success: true,
+      ts: result.ts,
+      channel: result.channel
+    });
+  } catch (e) {
+    console.error('Slack reply error:', e);
+    if (e.data?.error === 'token_revoked' || e.data?.error === 'invalid_auth') {
+      await clearSlackTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Track last seen timestamp per user for notifications
+const slackLastSeen = new Map();
+
+// Get unread count for polling notifications
+app.get('/api/slack/unread', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getSlackClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated with Slack', authenticated: false });
+  }
+
+  try {
+    const lastSeen = slackLastSeen.get(username) || Date.now() - (60 * 60 * 1000); // Default to 1 hour ago
+    const newMessages = [];
+
+    // Get the authenticated user's ID
+    const authTest = await client.auth.test();
+    const userId = authTest.user_id;
+
+    // Get DM conversations (IMs)
+    const ims = await client.conversations.list({
+      types: 'im',
+      exclude_archived: true,
+      limit: 20
+    });
+
+    // Check for new DMs
+    for (const im of (ims.channels || []).slice(0, 10)) {
+      try {
+        const history = await client.conversations.history({
+          channel: im.id,
+          limit: 5,
+          oldest: String(lastSeen / 1000)
+        });
+
+        for (const msg of (history.messages || [])) {
+          if (msg.user && msg.user !== userId && msg.text) {
+            let userName = 'Unknown User';
+            try {
+              const userInfo = await client.users.info({ user: msg.user });
+              userName = userInfo.user.real_name || userInfo.user.name;
+            } catch (e) { /* ignore */ }
+
+            newMessages.push({
+              id: msg.ts,
+              type: 'dm',
+              channelId: im.id,
+              channelName: userName,
+              text: msg.text.substring(0, 100),
+              userName: userName,
+              timestamp: parseFloat(msg.ts) * 1000
+            });
+          }
+        }
+      } catch (e) {
+        // Ignore individual channel errors
+      }
+    }
+
+    // Get channels the user is a member of to check for mentions
+    const memberChannels = await client.users.conversations({
+      types: 'public_channel,private_channel',
+      exclude_archived: true,
+      limit: 20
+    });
+
+    // Check for new mentions
+    for (const channel of (memberChannels.channels || []).slice(0, 10)) {
+      try {
+        const history = await client.conversations.history({
+          channel: channel.id,
+          limit: 10,
+          oldest: String(lastSeen / 1000)
+        });
+
+        for (const msg of (history.messages || [])) {
+          if (msg.text && msg.text.includes(`<@${userId}>`) && msg.user !== userId) {
+            let userName = 'Unknown User';
+            try {
+              const userInfo = await client.users.info({ user: msg.user });
+              userName = userInfo.user.real_name || userInfo.user.name;
+            } catch (e) { /* ignore */ }
+
+            newMessages.push({
+              id: msg.ts,
+              type: 'mention',
+              channelId: channel.id,
+              channelName: channel.name,
+              text: msg.text.substring(0, 100),
+              userName: userName,
+              timestamp: parseFloat(msg.ts) * 1000
+            });
+          }
+        }
+      } catch (e) {
+        // Ignore individual channel errors
+      }
+    }
+
+    // Sort by timestamp
+    newMessages.sort((a, b) => b.timestamp - a.timestamp);
+
+    res.json({
+      authenticated: true,
+      unreadCount: newMessages.length,
+      messages: newMessages.slice(0, 10),
+      lastSeen
+    });
+  } catch (e) {
+    console.error('Slack unread check error:', e);
+    if (e.data?.error === 'token_revoked' || e.data?.error === 'invalid_auth') {
+      await clearSlackTokens(username);
+      return res.status(401).json({ error: 'Token expired', authenticated: false });
+    }
+    if (e.data?.error === 'missing_scope') {
+      return res.json({ authenticated: true, unreadCount: 0, messages: [], error: 'missing_scope', needed: e.data.needed });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Mark messages as seen (update last seen timestamp)
+app.post('/api/slack/mark-seen', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  slackLastSeen.set(username, Date.now());
+  res.json({ success: true, lastSeen: Date.now() });
+});
+
+// Netsuite Gateway Metrics API
+app.get('/api/metrics/netsuite-exports', async (req, res) => {
+  try {
+    const { execSync } = require('child_process');
+
+    // Service account for Netsuite Gateway
+    const SERVICE_ACCOUNT = 'test-netsuite-gateway@netsuite-gateway-prod.iam.gserviceaccount.com';
+    const AUDIENCE = 'http://netsuite-gateway-core';
+
+    // Get identity token via impersonation
+    const getToken = () => {
+      return execSync(
+        `gcloud auth print-identity-token --impersonate-service-account="${SERVICE_ACCOUNT}" --audiences="${AUDIENCE}" 2>/dev/null`,
+        { encoding: 'utf-8' }
+      ).trim();
+    };
+
+    // Discover service endpoint
+    const discoveryOutput = execSync(
+      'dig +short SRV _grpc._tcp.netsuite-gateway-core.spotify.net 2>/dev/null',
+      { encoding: 'utf-8' }
+    );
+    const parts = discoveryOutput.trim().split(/\s+/);
+    const host = parts[3]?.replace(/\.$/, '') || 'netsuite-gateway-core.spotify.net';
+    const port = parts[2] || '443';
+    const endpoint = `${host}:${port}`;
+
+    const allExports = [];
+    let pageToken = '';
+    const pageSize = 500;
+    let page = 0;
+    const maxPages = 20; // Safety limit
+
+    while (page < maxPages) {
+      page++;
+      const token = getToken(); // Fresh token for each request
+
+      const pageArg = pageToken ? `, "page_token": "${pageToken}"` : '';
+      const grpcCmd = `grpcurl -H "authorization: Bearer ${token}" -d '{"page_size": ${pageSize}${pageArg}}' ${endpoint} spotify.netsuite.gateway.v1.NetsuiteGateway/ListExports 2>/dev/null`;
+
+      try {
+        const output = execSync(grpcCmd, { encoding: 'utf-8', maxBuffer: 50 * 1024 * 1024 });
+        const data = JSON.parse(output);
+
+        if (data.exports && data.exports.length > 0) {
+          allExports.push(...data.exports);
+        }
+
+        if (!data.nextPageToken) {
+          break;
+        }
+        pageToken = data.nextPageToken;
+      } catch (e) {
+        // If a page fails, break and return what we have
+        console.error(`Page ${page} failed:`, e.message);
+        break;
+      }
+    }
+
+    res.json({ exports: allExports, count: allExports.length });
+  } catch (error) {
+    console.error('Netsuite exports error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// BigQuery Query Execution API
+app.post('/api/metrics/bigquery', async (req, res) => {
+  try {
+    const { query, project } = req.body;
+
+    if (!query) {
+      return res.status(400).json({ error: 'Query is required' });
+    }
+
+    const bigquery = new BigQuery({
+      projectId: project || GCP_PROJECT
+    });
+
+    // Run the query with a timeout
+    const options = {
+      query: query,
+      location: 'EU',
+      maximumBytesBilled: '10000000000', // 10GB limit for safety
+    };
+
+    const [rows] = await bigquery.query(options);
+
+    // Get column names from the first row
+    const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+
+    // Detect column types for chart suggestions
+    const columnTypes = {};
+    if (rows.length > 0) {
+      for (const col of columns) {
+        const sample = rows[0][col];
+        if (typeof sample === 'number') {
+          columnTypes[col] = 'number';
+        } else if (sample instanceof Date || (typeof sample === 'string' && /^\d{4}-\d{2}-\d{2}/.test(sample))) {
+          columnTypes[col] = 'date';
+        } else {
+          columnTypes[col] = 'string';
+        }
+      }
+    }
+
+    res.json({
+      rows: rows.slice(0, 1000), // Limit to 1000 rows
+      columns,
+      columnTypes,
+      totalRows: rows.length,
+      truncated: rows.length > 1000
+    });
+  } catch (error) {
+    console.error('BigQuery error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Sent Messages Tracking API
+// Record a sent message
+app.post('/api/messages/record', async (req, res) => {
+  try {
+    const { type, destination, content, betName, domain, user } = req.body;
+
+    if (!type || !destination || !content) {
+      return res.status(400).json({ error: 'type, destination, and content are required' });
+    }
+
+    const data = await loadSentMessages();
+
+    const record = {
+      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+      type, // 'slack-update', 'slack-freeform', 'slack-tl', 'jira-comment'
+      destination, // channel ID or Jira ticket
+      contentHash: hashContent(content),
+      contentPreview: content.substring(0, 200),
+      betName: betName || null,
+      domain: domain || null,
+      user: user || null,
+      timestamp: Date.now()
+    };
+
+    data.messages.push(record);
+
+    // Keep only last 500 messages
+    if (data.messages.length > 500) {
+      data.messages = data.messages.slice(-500);
+    }
+
+    await saveSentMessages(data);
+    res.json({ success: true, id: record.id });
+  } catch (e) {
+    console.error('Error recording message:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Check for recent similar messages
+app.get('/api/messages/check', async (req, res) => {
+  try {
+    const { type, destination, content, hoursBack } = req.query;
+
+    if (!content) {
+      return res.status(400).json({ error: 'content is required' });
+    }
+
+    const data = await loadSentMessages();
+    const contentHash = hashContent(content);
+    const cutoff = Date.now() - (parseInt(hoursBack) || 24) * 60 * 60 * 1000;
+
+    // Find similar messages
+    const similar = data.messages.filter(msg => {
+      // Must be recent
+      if (msg.timestamp < cutoff) return false;
+
+      // Check type and destination if provided
+      if (type && msg.type !== type) return false;
+      if (destination && msg.destination !== destination) return false;
+
+      // Check content similarity (exact hash match)
+      return msg.contentHash === contentHash;
+    });
+
+    res.json({
+      hasSimilar: similar.length > 0,
+      similarMessages: similar.map(m => ({
+        id: m.id,
+        timestamp: m.timestamp,
+        contentPreview: m.contentPreview,
+        destination: m.destination,
+        user: m.user
+      }))
+    });
+  } catch (e) {
+    console.error('Error checking messages:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get recent sent messages (for display)
+app.get('/api/messages/recent', async (req, res) => {
+  try {
+    const { type, destination, limit } = req.query;
+    const data = await loadSentMessages();
+
+    let messages = data.messages;
+
+    // Filter by type if provided
+    if (type) {
+      messages = messages.filter(m => m.type === type);
+    }
+
+    // Filter by destination if provided
+    if (destination) {
+      messages = messages.filter(m => m.destination === destination);
+    }
+
+    // Sort by timestamp descending and limit
+    messages = messages
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, parseInt(limit) || 20);
+
+    res.json({ messages });
+  } catch (e) {
+    console.error('Error getting recent messages:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get bets for Slack updates (includes problem context for external readers)
+app.get('/api/slack/bets', async (req, res) => {
+  try {
+    const bets = [];
+    const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
+    const domains = await fs.readdir(domainsPath);
+
+    for (const domain of domains) {
+      const betsPath = path.join(domainsPath, domain, '01_active_bets');
+      try {
+        const betDirs = await fs.readdir(betsPath);
+        for (const betDir of betDirs) {
+          const statusPath = path.join(betsPath, betDir, 'status.md');
+          const problemPath = path.join(betsPath, betDir, 'problem_frame.md');
+          try {
+            const statusContent = await fs.readFile(statusPath, 'utf-8');
+            let problemContent = '';
+            try {
+              problemContent = await fs.readFile(problemPath, 'utf-8');
+            } catch (e) {
+              // No problem_frame.md, that's ok
+            }
+            const updateText = await generateSlackUpdateText(betDir, domain, statusContent, problemContent);
+            bets.push({
+              bet: betDir,
+              domain,
+              updateText,
+              statusPath: `/domains/${domain}/01_active_bets/${betDir}/status.md`
+            });
+          } catch (e) {
+            // No status.md file
+          }
+        }
+      } catch (e) {
+        // No active bets in this domain
+      }
+    }
+
+    res.json({ bets });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Create HTTP server and WebSocket server
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ noServer: true });
+
+// Handle WebSocket upgrade for /terminal path
+server.on('upgrade', (request, socket, head) => {
+  const url = new URL(request.url, `http://localhost:${PORT}`);
+
+  if (url.pathname === '/terminal') {
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request);
+    });
+  } else {
+    socket.destroy();
+  }
+});
+
+// Terminal session counter for unique workspace directories
+let terminalSessionId = 0;
+
+// Handle terminal WebSocket connections
+wss.on('connection', async (ws) => {
+  const sessionId = ++terminalSessionId;
+  const shell = process.env.SHELL || '/bin/bash';
+  const workingDir = WORKSPACE_ROOT;
+
+  // Spawn PTY process
+  const ptyProcess = pty.spawn(shell, [], {
+    name: 'xterm-256color',
+    cols: 80,
+    rows: 24,
+    cwd: workingDir,
+    env: {
+      ...process.env,
+      TERM: 'xterm-256color',
+      HOME: process.env.HOME || '/root',
+      // Set Google Application Default Credentials for Vertex AI
+      GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS || '/root/.config/gcloud/application_default_credentials.json',
+      // Set ANTHROPIC_API_KEY if available for Claude CLI
+      ...(process.env.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY } : {})
+    }
+  });
+
+  console.log(`[Session ${sessionId}] Terminal started (PID: ${ptyProcess.pid}, cwd: ${workingDir})`);
+
+  // Auto-start Claude CLI after a brief delay for shell initialization
+  setTimeout(() => {
+    if (process.env.ANTHROPIC_API_KEY) {
+      ptyProcess.write('claude\n');
+    }
+  }, 500);
+
+  // Send PTY output to WebSocket
+  ptyProcess.onData((data) => {
+    try {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(data);
+      }
+    } catch (e) {
+      console.error('Error sending data to WebSocket:', e);
+    }
+  });
+
+  // Handle PTY exit
+  ptyProcess.onExit(({ exitCode, signal }) => {
+    console.log(`[Session ${sessionId}] Terminal ended (exit: ${exitCode}, signal: ${signal})`);
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.close();
+    }
+  });
+
+  // Handle WebSocket messages
+  ws.on('message', (message) => {
+    try {
+      const msg = JSON.parse(message.toString());
+
+      if (msg.type === 'input') {
+        ptyProcess.write(msg.data);
+      } else if (msg.type === 'resize' && msg.cols && msg.rows) {
+        ptyProcess.resize(msg.cols, msg.rows);
+      }
+      // Ignore other message types silently
+    } catch (e) {
+      // If not JSON, treat as raw input (fallback)
+      ptyProcess.write(message.toString());
+    }
+  });
+
+  // Clean up on WebSocket close
+  ws.on('close', () => {
+    console.log(`[Session ${sessionId}] WebSocket closed, killing PTY`);
+    ptyProcess.kill();
+  });
+
+  // Handle WebSocket errors
+  ws.on('error', (err) => {
+    console.error(`[Session ${sessionId}] WebSocket error:`, err);
+    ptyProcess.kill();
+  });
+});
+
+// Serve static files in production
+if (process.env.NODE_ENV === 'production') {
+  app.use(express.static(path.join(__dirname, 'dist')));
+
+  // Fallback to index.html for SPA routing (Express 5 uses {*splat} instead of *)
+  app.get('/{*splat}', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/terminal')) {
+      return next();
+    }
+    res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+  });
+}
+
+// Initialize secrets and start server
+async function startServer() {
+  console.log('Loading secrets from Secret Manager...');
+
+  // Load all secrets in parallel
+  await Promise.all([
+    loadGoogleClientSecret(),
+    loadSlackSecrets(),
+    loadOpenAiSecret()
+  ]);
+
+  // Initialize OAuth client if secret was loaded
+  if (googleClientSecret) {
+    initializeOAuthClient();
+  }
+
+  server.listen(PORT, () => {
+    console.log(`PM OS API running at http://localhost:${PORT}`);
+    console.log(`Terminal WebSocket available at ws://localhost:${PORT}/terminal`);
+    console.log(`Workspace: ${WORKSPACE_ROOT}`);
+  });
+}
+
+startServer().catch(err => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

@@ -1,0 +1,9 @@
+# Web Enrichment Platform site configuration for pm-os
+# Target repo: ghe.spotify.net/www-infra/fringe
+# Add this domain entry to verticals/pm-os/site.yaml
+
+!Site
+name: pm-os
+domains:
+  - !Domain
+    dns_name: pm-os.spotify.net

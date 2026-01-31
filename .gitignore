@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.vite/
+.DS_Store
+
+# Token files (contain OAuth tokens)
+.google-tokens*.json
+.slack-tokens*.json
+.jira-token*.json
+
+# Environment files (may contain secrets)
+.env
+.env.local
+.env*.local
+.env.production
+
+# Never commit these
+*.pem
+*.key
+credentials.json
+secrets.json

@@ -1,0 +1,7 @@
+# DNS CNAME record for pm-os.spotify.net
+# Target repo: ghe.spotify.net/io/dns-data
+# Place in: zones/spotify.net/
+
+pm-os:
+  type: CNAME
+  value: edge-proxy-internal-guc.spotify.net.

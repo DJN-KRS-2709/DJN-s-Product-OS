@@ -1,0 +1,166 @@
+import { useState, useCallback, useRef, useEffect } from 'react'
+import { X, Plus, Terminal as TerminalIcon } from 'lucide-react'
+import Terminal from './Terminal'
+
+let terminalIdCounter = 1
+
+const MIN_WIDTH = 300
+const MAX_WIDTH = 1200
+const DEFAULT_WIDTH = 480
+
+function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
+  const [terminals, setTerminals] = useState(() => [
+    { id: terminalIdCounter++, name: 'Terminal 1', startupCommand: 'claude' }
+  ])
+  const [activeTerminalId, setActiveTerminalId] = useState(1)
+  const [width, setWidth] = useState(() => {
+    const saved = localStorage.getItem('terminal-panel-width')
+    return saved ? parseInt(saved, 10) : DEFAULT_WIDTH
+  })
+  const isResizing = useRef(false)
+  const panelRef = useRef(null)
+
+  useEffect(() => {
+    const handleMouseMove = (e) => {
+      if (!isResizing.current) return
+
+      const newWidth = window.innerWidth - e.clientX
+      const clampedWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, newWidth))
+      setWidth(clampedWidth)
+    }
+
+    const handleMouseUp = () => {
+      if (isResizing.current) {
+        isResizing.current = false
+        document.body.style.cursor = ''
+        document.body.style.userSelect = ''
+        localStorage.setItem('terminal-panel-width', width.toString())
+      }
+    }
+
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [width])
+
+  const startResize = useCallback((e) => {
+    e.preventDefault()
+    isResizing.current = true
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+  }, [])
+
+  const addTerminal = useCallback((name, startupCommand, initialPrompt) => {
+    const newId = terminalIdCounter++
+    const newTerminal = {
+      id: newId,
+      name: name || `Terminal ${newId}`,
+      startupCommand: startupCommand || undefined,
+      initialPrompt: initialPrompt || undefined
+    }
+    setTerminals(prev => [...prev, newTerminal])
+    setActiveTerminalId(newId)
+    return newId
+  }, [])
+
+  // Listen for task click events to open Claude with a prompt
+  useEffect(() => {
+    const handleOpenClaudeTask = (event) => {
+      const { task, prompt } = event.detail
+
+      // Request the panel to open (if not already)
+      onRequestOpen?.()
+
+      const taskName = task.title.length > 20
+        ? task.title.substring(0, 20) + '...'
+        : task.title
+
+      // Start Claude and pass the prompt as initial input after a delay
+      // This avoids complex shell escaping issues
+      addTerminal(`Claude: ${taskName}`, 'claude', prompt)
+    }
+
+    window.addEventListener('open-claude-task', handleOpenClaudeTask)
+    return () => window.removeEventListener('open-claude-task', handleOpenClaudeTask)
+  }, [addTerminal, onRequestOpen])
+
+  const closeTerminal = useCallback((id, e) => {
+    e.stopPropagation()
+    setTerminals(prev => {
+      const newTerminals = prev.filter(t => t.id !== id)
+      if (newTerminals.length === 0) {
+        // If closing last terminal, close the panel
+        onClose()
+        return prev
+      }
+      // If closing active terminal, switch to another one
+      if (id === activeTerminalId) {
+        const idx = prev.findIndex(t => t.id === id)
+        const newActiveIdx = idx > 0 ? idx - 1 : 0
+        const newActive = newTerminals[newActiveIdx]
+        if (newActive) {
+          setActiveTerminalId(newActive.id)
+        }
+      }
+      return newTerminals
+    })
+  }, [activeTerminalId, onClose])
+
+  return (
+    <div
+      ref={panelRef}
+      className={`terminal-panel ${isOpen ? 'open' : 'closed'}`}
+      style={{ width: `${width}px` }}
+    >
+      <div className="terminal-resize-handle" onMouseDown={startResize} />
+      <div className="terminal-panel-header">
+        <div className="terminal-tabs">
+          {terminals.map(term => (
+            <div
+              key={term.id}
+              className={`terminal-tab ${term.id === activeTerminalId ? 'active' : ''}`}
+              onClick={() => setActiveTerminalId(term.id)}
+            >
+              <TerminalIcon size={12} />
+              <span className="terminal-tab-name">{term.name}</span>
+              <button
+                className="terminal-tab-close"
+                onClick={(e) => closeTerminal(term.id, e)}
+                title="Close terminal"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+          <button
+            className="terminal-add-btn"
+            onClick={addTerminal}
+            title="New terminal"
+          >
+            <Plus size={14} />
+          </button>
+        </div>
+        <button className="terminal-close-btn" onClick={onClose} title="Close panel (Ctrl+`)">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="terminal-panel-body">
+        {terminals.map((term) => (
+          <Terminal
+            key={term.id}
+            id={term.id}
+            isVisible={isOpen && term.id === activeTerminalId}
+            startupCommand={term.startupCommand}
+            initialPrompt={term.initialPrompt}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export default TerminalPanel

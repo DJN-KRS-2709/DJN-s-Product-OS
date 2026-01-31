@@ -1,0 +1,11 @@
+node_modules
+.env
+.env.local
+.google-tokens-*
+.slack-tokens-*
+*.log
+.git
+.gitignore
+dist
+build
+*.md

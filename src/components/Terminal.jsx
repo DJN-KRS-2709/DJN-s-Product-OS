@@ -1,0 +1,210 @@
+import { useEffect, useRef, useState } from 'react'
+import { Terminal as XTerm } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import '@xterm/xterm/css/xterm.css'
+
+function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
+  const startupSentRef = useRef(false)
+  const promptSentRef = useRef(false)
+  const containerRef = useRef(null)
+  const terminalRef = useRef(null)
+  const fitAddonRef = useRef(null)
+  const wsRef = useRef(null)
+  const reconnectTimeoutRef = useRef(null)
+  const isConnectedRef = useRef(false)
+  const hasReceivedDataRef = useRef(false)
+  const [isLoading, setIsLoading] = useState(true)
+
+  // Initialize terminal and WebSocket once on mount
+  useEffect(() => {
+    if (!containerRef.current || terminalRef.current) return
+
+    const terminal = new XTerm({
+      theme: {
+        background: '#0d1117',
+        foreground: '#e6edf3',
+        cursor: '#58a6ff',
+        cursorAccent: '#0d1117',
+        selectionBackground: '#3392FF44',
+        black: '#0d1117',
+        red: '#f85149',
+        green: '#3fb950',
+        yellow: '#d29922',
+        blue: '#58a6ff',
+        magenta: '#a371f7',
+        cyan: '#56d4dd',
+        white: '#e6edf3',
+        brightBlack: '#6e7681',
+        brightRed: '#f85149',
+        brightGreen: '#3fb950',
+        brightYellow: '#d29922',
+        brightBlue: '#58a6ff',
+        brightMagenta: '#a371f7',
+        brightCyan: '#56d4dd',
+        brightWhite: '#ffffff'
+      },
+      fontFamily: "'JetBrains Mono', 'Menlo', 'Monaco', monospace",
+      fontSize: 13,
+      lineHeight: 1.2,
+      cursorBlink: true,
+      cursorStyle: 'bar',
+      scrollback: 10000,
+      allowProposedApi: true
+    })
+
+    const fitAddon = new FitAddon()
+    terminal.loadAddon(fitAddon)
+    fitAddonRef.current = fitAddon
+
+    terminal.open(containerRef.current)
+    terminalRef.current = terminal
+
+    // Fit terminal to container - delay slightly to ensure container has dimensions
+    setTimeout(() => {
+      if (fitAddon && containerRef.current) {
+        fitAddon.fit()
+      }
+    }, 100)
+
+    // Handle input - send to WebSocket
+    terminal.onData((data) => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'input', data }))
+      }
+    })
+
+    // Connect function
+    const connect = () => {
+      if (wsRef.current?.readyState === WebSocket.OPEN ||
+          wsRef.current?.readyState === WebSocket.CONNECTING) {
+        return
+      }
+
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const ws = new WebSocket(`${wsProtocol}//${window.location.host}/terminal`)
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        isConnectedRef.current = true
+        // Send initial resize
+        if (fitAddonRef.current) {
+          const dims = fitAddonRef.current.proposeDimensions()
+          if (dims?.cols && dims?.rows) {
+            ws.send(JSON.stringify({ type: 'resize', cols: dims.cols, rows: dims.rows }))
+          }
+        }
+        // Send startup command if provided (only once)
+        if (startupCommand && !startupSentRef.current) {
+          startupSentRef.current = true
+          // Small delay to let the shell initialize
+          setTimeout(() => {
+            ws.send(JSON.stringify({ type: 'input', data: startupCommand + '\n' }))
+
+            // If there's an initial prompt to send to Claude, send it after Claude starts
+            if (initialPrompt && !promptSentRef.current) {
+              promptSentRef.current = true
+              // Wait for Claude to start up (it takes a moment to initialize)
+              setTimeout(() => {
+                ws.send(JSON.stringify({ type: 'input', data: initialPrompt + '\n' }))
+              }, 2000)
+            }
+          }, 500)
+        }
+      }
+
+      ws.onmessage = (event) => {
+        if (terminalRef.current) {
+          terminalRef.current.write(event.data)
+        }
+      }
+
+      ws.onclose = () => {
+        const wasConnected = isConnectedRef.current
+        isConnectedRef.current = false
+        if (terminalRef.current) {
+          // Only show message if we were previously connected
+          if (wasConnected) {
+            terminalRef.current.write('\r\n\x1b[33mConnection closed. Reconnecting...\x1b[0m\r\n')
+          }
+          // Always attempt reconnect if terminal exists
+          reconnectTimeoutRef.current = setTimeout(connect, 2000)
+        }
+      }
+
+      ws.onerror = () => {
+        // Only show error if we were previously connected
+        if (isConnectedRef.current && terminalRef.current) {
+          terminalRef.current.write('\r\n\x1b[31mConnection error\x1b[0m\r\n')
+        }
+      }
+    }
+
+    // Initial connection
+    connect()
+
+    // Cleanup on unmount
+    return () => {
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current)
+      }
+      if (wsRef.current) {
+        wsRef.current.close()
+        wsRef.current = null
+      }
+      terminal.dispose()
+      terminalRef.current = null
+      fitAddonRef.current = null
+    }
+  }, []) // Empty dependency - only run once on mount
+
+  // Handle resize when visible
+  useEffect(() => {
+    if (!isVisible) return
+
+    const handleResize = () => {
+      if (fitAddonRef.current && terminalRef.current) {
+        fitAddonRef.current.fit()
+        const dims = fitAddonRef.current.proposeDimensions()
+        if (dims?.cols && dims?.rows && wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: 'resize', cols: dims.cols, rows: dims.rows }))
+        }
+      }
+    }
+
+    const resizeObserver = new ResizeObserver(handleResize)
+    if (containerRef.current) {
+      resizeObserver.observe(containerRef.current)
+    }
+
+    window.addEventListener('resize', handleResize)
+
+    // Fit immediately when becoming visible
+    requestAnimationFrame(handleResize)
+
+    return () => {
+      resizeObserver.disconnect()
+      window.removeEventListener('resize', handleResize)
+    }
+  }, [isVisible])
+
+  // Focus terminal when becoming visible
+  useEffect(() => {
+    if (isVisible && terminalRef.current) {
+      requestAnimationFrame(() => {
+        terminalRef.current.focus()
+      })
+    }
+  }, [isVisible])
+
+  return (
+    <div
+      ref={containerRef}
+      className="terminal-instance"
+      style={{
+        display: isVisible ? 'block' : 'none'
+      }}
+    />
+  )
+}
+
+export default Terminal

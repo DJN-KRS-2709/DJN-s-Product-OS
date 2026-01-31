@@ -1,0 +1,132 @@
+import { useState, useEffect, useCallback } from 'react'
+import { Routes, Route, useNavigate, useLocation } from 'react-router-dom'
+import Sidebar from './components/Sidebar'
+import Dashboard from './components/Dashboard'
+import TaskBoard from './components/TaskBoard'
+import DocumentViewer from './components/DocumentViewer'
+import BetViewer from './components/BetViewer'
+import FolderBrowser from './components/FolderBrowser'
+import CalendarPage from './components/CalendarPage'
+import ReportPage from './components/ReportPage'
+import SlackPage from './components/SlackPage'
+import MetricsPage from './components/MetricsPage'
+import ExcalidrawPage from './components/ExcalidrawPage'
+import TerminalPanel from './components/TerminalPanel'
+import UserPrompt from './components/UserPrompt'
+
+const CURRENT_USER_KEY = 'pm-os-current-user'
+
+function App() {
+  const [structure, setStructure] = useState({ domains: [], strategy: [] })
+  const [loading, setLoading] = useState(true)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [terminalOpen, setTerminalOpen] = useState(false)
+  const [currentUser, setCurrentUser] = useState(() => {
+    return localStorage.getItem(CURRENT_USER_KEY) || null
+  })
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  const handleSetUser = (username) => {
+    localStorage.setItem(CURRENT_USER_KEY, username)
+    setCurrentUser(username)
+  }
+
+  const toggleTerminal = useCallback(() => {
+    setTerminalOpen(prev => !prev)
+  }, [])
+
+  const openTerminal = useCallback(() => {
+    setTerminalOpen(true)
+  }, [])
+
+  useEffect(() => {
+    fetchStructure()
+
+    // Set up SSE for live updates
+    const eventSource = new EventSource('/api/events')
+    eventSource.addEventListener('fileChange', () => {
+      fetchStructure()
+      setRefreshKey(k => k + 1)
+    })
+    eventSource.addEventListener('refresh', () => {
+      fetchStructure()
+      setRefreshKey(k => k + 1)
+    })
+
+    return () => eventSource.close()
+  }, [])
+
+  // Keyboard shortcut for terminal toggle (Ctrl+`)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.ctrlKey && e.key === '`') {
+        e.preventDefault()
+        toggleTerminal()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [toggleTerminal])
+
+  const fetchStructure = async () => {
+    try {
+      const res = await fetch('/api/structure')
+      const data = await res.json()
+      setStructure(data)
+    } catch (error) {
+      console.error('Failed to fetch structure:', error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleRefresh = async () => {
+    try {
+      await fetch('/api/refresh', { method: 'POST' })
+      await fetchStructure()
+      setRefreshKey(k => k + 1)
+    } catch (error) {
+      console.error('Failed to refresh:', error)
+    }
+  }
+
+  const currentView = location.pathname.split('/')[1] || 'dashboard'
+
+  // Show user prompt if no user is set
+  if (!currentUser) {
+    return <UserPrompt onSubmit={handleSetUser} />
+  }
+
+  return (
+    <div className={`app ${terminalOpen ? 'terminal-visible' : ''}`}>
+      <Sidebar
+        structure={structure}
+        currentView={currentView}
+        onNavigate={navigate}
+        terminalOpen={terminalOpen}
+        onToggleTerminal={toggleTerminal}
+        currentUser={currentUser}
+      />
+      <main className="main-content">
+        <Routes>
+          <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} />} />
+          <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} />} />
+          <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
+          <Route path="/report" element={<ReportPage currentUser={currentUser} />} />
+          <Route path="/slack" element={<SlackPage currentUser={currentUser} />} />
+          <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
+          <Route path="/draw" element={<ExcalidrawPage />} />
+          <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
+          <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
+          <Route path="/domain/:domain/*" element={<FolderBrowser refreshKey={refreshKey} />} />
+          <Route path="/document" element={<DocumentViewer refreshKey={refreshKey} />} />
+        </Routes>
+      </main>
+      <TerminalPanel isOpen={terminalOpen} onClose={toggleTerminal} onRequestOpen={openTerminal} />
+    </div>
+  )
+}
+
+export default App

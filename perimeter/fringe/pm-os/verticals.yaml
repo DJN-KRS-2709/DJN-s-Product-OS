@@ -1,0 +1,25 @@
+# Web Enrichment Platform vertical configuration for PM OS
+# Target repo: ghe.spotify.net/www-infra/fringe
+# Place in: verticals/pm-os/pm-os/verticals.yaml
+
+!VerticalGroup
+verticals:
+  - !Vertical
+    name: pm-os
+    # Target is the GCE VM internal IP or DNS name
+    # Option 1: Direct to VM (requires VM to be discoverable)
+    # target: nls://pm-os-server
+    # Option 2: Static IP (update with actual internal IP)
+    target: static://10.x.x.x:80
+    health_check: !HealthcheckConfig
+      active_check_uri: /api/health
+      enabled_in_dev: false
+    locations:
+      - !Location
+        path: !PathMatcher
+          starts_with: /
+        # Pass through Okta headers for authentication
+        headers:
+          - !Header
+            name: X-PM-User
+            value: $http_x_okta_user

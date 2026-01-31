@@ -1,0 +1,5 @@
+{
+  "name": "pm-reporting",
+  "version": "1.0.0",
+  "description": "Generate progress reports and post to Jira for PM workspace active bets"
+}
