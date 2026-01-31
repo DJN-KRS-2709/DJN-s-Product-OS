@@ -1,7 +1,10 @@
-# DNS CNAME record for pm-os.spotify.net
+# DNS A record for pm-os.spotify.net
 # Target repo: ghe.spotify.net/io/dns-data
-# Place in: zones/spotify.net/
+# Add to: include/spotify.net/hosts.manual (or create hosts.pm-os)
+#
+# This points directly to the GCE VM internal IP.
+# Only accessible on VPN - no edge-proxy/perimeter needed.
+#
+# Format: <hostname>  A  <internal-ip>
 
-pm-os:
-  type: CNAME
-  value: edge-proxy-internal-guc.spotify.net.
+pm-os                     A        10.132.0.3

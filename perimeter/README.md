@@ -1,65 +1,58 @@
-# PM OS Perimeter Configuration
+# PM OS Custom URL Setup
 
-This directory contains configuration files for PRs to put PM OS behind the Spotify perimeter.
+PM OS uses a simple DNS A record for internal access via VPN.
 
-## Required PRs
+## URL: `http://pm-os.spotify.net`
 
-### 1. DNS Configuration (io/dns-data)
+Accessible on VPN only. No edge-proxy or perimeter required.
 
-**File:** `dns-data/pm-os.yaml`
+## DNS PR Required
 
-Creates a CNAME record pointing `pm-os.spotify.net` to the edge-proxy.
+Create a PR to [io/dns-data](https://ghe.spotify.net/io/dns-data):
+
+**File to edit:** `include/spotify.net/hosts.manual`
+
+**Add this line:**
+```
+pm-os                     A        10.132.0.3
+```
+
+### Steps:
 
 ```bash
-# Clone and create PR
+# Clone the repo
 git clone git@ghe.spotify.net:io/dns-data.git
 cd dns-data
-# Copy pm-os.yaml to the appropriate location
-# Create PR with title: "Add CNAME for pm-os.spotify.net"
+
+# Create a branch
+git checkout -b add-pm-os-dns
+
+# Edit the file
+# Add the line above to include/spotify.net/hosts.manual
+
+# Commit and push
+git add .
+git commit -m "Add DNS A record for pm-os.spotify.net"
+git push -u origin add-pm-os-dns
+
+# Create PR via GHE UI
 ```
 
-### 2. Edge Proxy (edge/edge-config)
+### After PR is merged:
+- DNS propagation takes ~15-30 minutes
+- Access via: `http://pm-os.spotify.net` (on VPN)
 
-**File:** `edge-config/pm-os-perimeter.yaml`
+## Notes
 
-Configures edge-proxy to forward traffic to the Web Enrichment Platform.
+- **VPN required** - This is an internal IP, only accessible on Spotify VPN
+- **No HTTPS** - For HTTPS, you'd need edge-proxy (more complex setup)
+- **Static IP** - If the VM IP changes, the DNS record needs updating
 
-```bash
-# Clone and create PR
-git clone git@ghe.spotify.net:edge/edge-config.git
-cd edge-config
-# Copy to edge-control-service/exposed-services/
-# Create PR with title: "Configure pm-os for internal access"
-```
+## Future: Full Perimeter (if needed)
 
-### 3. Web Enrichment Platform (www-infra/fringe)
+If PM OS becomes a team tool needing:
+- HTTPS
+- Oktaproxy authentication
+- Public access
 
-**Files:**
-- `fringe/site.yaml` - Site configuration
-- `fringe/pm-os/verticals.yaml` - Vertical configuration
-
-```bash
-# Clone and create PR
-git clone --recurse-submodules git@ghe.spotify.net:www-infra/fringe.git
-cd fringe
-# Copy files to verticals/pm-os/
-# Create PR with title: "Create pm-os vertical"
-```
-
-## Oktaproxy Integration
-
-For employee authentication, follow [Shield's Oktaproxy guide](https://backstage.spotify.net/docs/shield-docs/oktaproxy/).
-
-Once behind Oktaproxy, the app will receive verified headers:
-- `x-okta-user`: Employee username
-- `x-okta-email`: Employee email
-
-Update server.js to trust these headers instead of the `user` query param.
-
-## Rollout Order
-
-1. Merge dns-data PR (creates DNS record)
-2. Merge edge-config PR (configures edge-proxy)
-3. Merge fringe PR (configures WEP routing)
-4. Wait ~30 minutes for propagation
-5. Test at https://pm-os.spotify.net/
+Then migrate to GKE + edge-proxy + fringe. See [Web Golden Path](https://ghe.spotify.net/golden-path/web-golden-path).

@@ -141,10 +141,10 @@ Environment=GCP_PROJECT=fine-pm-em-staff
 Environment=WORKSPACE_ROOT=/opt/workspace
 Environment=HOME=/home/pm-os
 # Update these URLs once behind perimeter
-Environment=FRONTEND_URL=https://pm-os.spotify.net
-Environment=BACKEND_URL=https://pm-os.spotify.net
-Environment=GOOGLE_REDIRECT_URI=https://pm-os.spotify.net/api/auth/google/callback
-Environment=SLACK_REDIRECT_URI=https://pm-os.spotify.net/api/auth/slack/callback
+Environment=FRONTEND_URL=http://pm-os.spotify.net
+Environment=BACKEND_URL=http://pm-os.spotify.net
+Environment=GOOGLE_REDIRECT_URI=http://pm-os.spotify.net/api/auth/google/callback
+Environment=SLACK_REDIRECT_URI=http://pm-os.spotify.net/api/auth/slack/callback
 
 # Security hardening
 NoNewPrivileges=true
