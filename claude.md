@@ -38,6 +38,24 @@ PM OS is a React + Express application for managing product bets and team coordi
 - `src/App.css` - All styles (single CSS file, uses CSS variables for theming)
 - `.pm-os/` - App state (metrics products, sent messages tracking)
 
+### Workspace Data Repository
+
+The app's content (domains, bets, goals, tasks, etc.) is stored in a **separate git repository** configured via `WORKSPACE_ROOT` in `.env.local`.
+
+- **Local development**: `WORKSPACE_ROOT=/Users/jamals/workspace`
+- This is a separate repo from the app code
+
+**Important**: Whenever changes are made to files in `WORKSPACE_ROOT` (e.g., creating/editing goals, linking bets, updating tasks), you must commit and push those changes:
+
+```bash
+cd $WORKSPACE_ROOT
+git add -A
+git commit -m "Description of changes"
+git push
+```
+
+Always check for uncommitted changes in the workspace after making content modifications.
+
 ### Backend API Patterns
 - All endpoints under `/api/`
 - User passed via `?user=` query param or `x-pm-user` header
