@@ -317,6 +317,11 @@ const corsOptions = {
       return callback(null, true);
     }
 
+    // Allow nip.io domains (for load balancer access via IP-based DNS)
+    if (origin.endsWith('.nip.io')) {
+      return callback(null, true);
+    }
+
     if (allowedOrigins.includes(origin)) {
       return callback(null, true);
     }

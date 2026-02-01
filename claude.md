@@ -950,64 +950,97 @@ PM OS is deployed to a GCE VM to preserve all features (terminal, file watching,
 ### Infrastructure
 
 - **GCP Project:** `fine-pm-em-staff`
-- **VM Instance:** `pm-os-server`
+- **VM Instance:** `pm-os`
 - **Zone:** `europe-west1-b`
 - **Machine Type:** `e2-small`
-- **Access:** Cloudflare Tunnel (no exposed ports)
-- **Process Manager:** pm2
+- **Access:** Internal DNS (`pm-os.spotify.net`)
+
+### Blue-Green Deployment Architecture
+
+PM OS uses blue-green deployments for zero-downtime updates:
+
+```
+                    ┌─────────────┐
+    Port 80   ───►  │   nginx     │
+                    └──────┬──────┘
+                           │
+              ┌────────────┴────────────┐
+              ▼                         ▼
+       ┌─────────────┐           ┌─────────────┐
+       │  pm-os-blue │           │ pm-os-green │
+       │  Port 8080  │           │  Port 8081  │
+       └─────────────┘           └─────────────┘
+```
+
+- **Active slot**: Serves production traffic via nginx
+- **Standby slot**: Previous deployment, kept running for instant rollback
+- **Health checks**: New deployment verified before traffic switch
+
+### Deployment
+
+```bash
+# Deploy (zero downtime)
+./deploy-vm.sh
+
+# Check status
+./deploy/status.sh
+
+# Rollback to previous deployment
+./deploy/rollback.sh
+```
 
 ### SSH Access
 
 ```bash
-gcloud compute ssh pm-os-server --zone=europe-west1-b --project=fine-pm-em-staff
+gcloud compute ssh pm-os --zone=europe-west1-b --project=fine-pm-em-staff --tunnel-through-iap
 ```
 
 ### Common Operations
 
-**Check server status:**
+**Check service status (on VM):**
 ```bash
-pm2 status
-pm2 logs pm-os-backend
+systemctl status pm-os-blue pm-os-green nginx
 ```
 
-**Restart server:**
+**View logs:**
 ```bash
-pm2 restart pm-os-backend
+sudo journalctl -u pm-os-blue -f
+sudo journalctl -u pm-os-green -f
 ```
 
-**Manual git pull:**
+**Check which slot is active:**
 ```bash
-cd ~/workspace && git pull
-pm2 restart pm-os-backend
+grep "server 127.0.0.1" /etc/nginx/sites-enabled/pm-os
 ```
 
-**View tunnel status:**
+**Manual restart:**
 ```bash
-cloudflared tunnel info pm-os
+sudo systemctl restart pm-os-blue  # or pm-os-green
 ```
 
 ### Deployment Scripts
 
 The `deploy/` directory contains:
-- `setup-vm.sh` - Create the GCE VM instance
-- `provision-vm.sh` - Install Node.js, pm2, cloudflared on the VM
-- `pm2.config.js` - pm2 ecosystem configuration
+- `nginx-pm-os.conf` - Nginx reverse proxy configuration
+- `pm-os-blue.service` - Blue slot systemd service
+- `pm-os-green.service` - Green slot systemd service
+- `setup-blue-green.sh` - One-time setup for blue-green infrastructure
+- `rollback.sh` - Instant rollback to previous deployment
+- `status.sh` - Check deployment status
 
-### Git Sync
+### How Deployment Works
 
-The server exposes a webhook endpoint for automatic git pull:
-```bash
-POST /api/webhook/git-pull
-```
-
-Configure GitHub/GHE to hit this endpoint on push to keep the VM in sync.
+1. `deploy-vm.sh` builds and packages the app
+2. Copies tarball and configs to VM via IAP tunnel
+3. Determines which slot is inactive
+4. Deploys to inactive slot
+5. Runs health check on new instance
+6. Switches nginx to point to new slot
+7. Keeps old slot running as hot standby
 
 ### OAuth Configuration
 
 When deploying to production, update OAuth redirect URIs:
-1. Google Cloud Console: Add `https://your-tunnel-domain.com/api/auth/google/callback`
-2. Slack App Settings: Add `https://your-tunnel-domain.com/api/auth/slack/callback`
-3. Set environment variables in `.env.local`:
-   - `GOOGLE_REDIRECT_URI`
-   - `SLACK_REDIRECT_URI`
-   - `FRONTEND_URL`
+1. Google Cloud Console: Add `http://pm-os.spotify.net/api/auth/google/callback`
+2. Slack App Settings: Add `http://pm-os.spotify.net/api/auth/slack/callback`
+3. Environment variables are set in the systemd service files
