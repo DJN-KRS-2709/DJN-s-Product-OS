@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter } from 'lucide-react'
+import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target } from 'lucide-react'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -66,8 +66,16 @@ function SortableBetCard({ bet, onNavigate, getStatusFromBet, getDescriptionFrom
           {getDescriptionFromBet(bet)}
         </div>
       )}
-      <div className="bet-card-status" onClick={() => onNavigate(`/domain/${bet.domain}/bet/${bet.name}`)} style={{ cursor: 'pointer' }}>
-        Phase: {getPhaseFromBet(bet)}
+      <div className="bet-card-footer" onClick={() => onNavigate(`/domain/${bet.domain}/bet/${bet.name}`)} style={{ cursor: 'pointer' }}>
+        <div className="bet-card-status">
+          Phase: {getPhaseFromBet(bet)}
+        </div>
+        {bet.goalTitle && (
+          <div className="bet-card-goal">
+            <Target size={10} />
+            {bet.goalTitle}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -284,6 +292,47 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
               )}
             </div>
           </div>
+
+          {/* Domain Goals Summary */}
+          {structure.domains.some(d => d.goals && d.goals.length > 0) && (
+            <div className="card">
+              <div className="card-header">
+                <h3>Domain Goals</h3>
+                <Target size={18} style={{ color: 'var(--accent-purple)' }} />
+              </div>
+              <div className="card-body" style={{ padding: 0 }}>
+                <div className="goals-summary">
+                  {structure.domains
+                    .filter(d => d.goals && d.goals.length > 0)
+                    .map(domain => (
+                      <div key={domain.name} className="goals-domain-section">
+                        <div
+                          className="goals-domain-name"
+                          onClick={() => onNavigate(`/domain/${domain.name}`)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          {domain.name}
+                        </div>
+                        <div className="goals-domain-list">
+                          {domain.goals.filter(g => g.status === 'active').map(goal => {
+                            const betCount = bets.filter(b => b.domain === domain.name && b.goalId === goal.id).length
+                            return (
+                              <div key={goal.id} className="goal-summary-item">
+                                <span className="goal-summary-title">{goal.title}</span>
+                                <span className={`goal-summary-bets ${betCount === 0 ? 'no-bets' : ''}`}>
+                                  <Lightbulb size={10} />
+                                  {betCount}
+                                </span>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          )}
 
         </div>
       </div>

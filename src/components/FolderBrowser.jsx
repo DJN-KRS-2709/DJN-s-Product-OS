@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { Folder, FileText, FileCode, ChevronRight } from 'lucide-react'
+import DomainHeader from './DomainHeader'
 
 function FolderBrowser({ refreshKey }) {
   const { domain } = useParams()
@@ -47,6 +48,7 @@ function FolderBrowser({ refreshKey }) {
   }
 
   const breadcrumbs = ['domains', domain, ...subPath.split('/').filter(Boolean)]
+  const isAtDomainRoot = !subPath
 
   return (
     <>
@@ -65,6 +67,9 @@ function FolderBrowser({ refreshKey }) {
         </div>
       </header>
       <div className="content-body">
+        {isAtDomainRoot && (
+          <DomainHeader domain={domain} onNavigate={navigate} />
+        )}
         {loading ? (
           <div className="empty-state">
             <p>Loading...</p>

@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { FileText, Edit3, Save, X, Lightbulb, Target, FileCheck, FlaskConical, BookOpen, History, BarChart3 } from 'lucide-react'
+import matter from 'gray-matter'
 
 // Auto-link Jira tickets (FTI-123, etc.)
 const linkifyJiraTickets = (text) => {
@@ -69,12 +70,26 @@ function BetViewer({ refreshKey }) {
   const [editing, setEditing] = useState(false)
   const [editContent, setEditContent] = useState('')
   const [saving, setSaving] = useState(false)
+  const [goals, setGoals] = useState([])
+  const [currentGoalId, setCurrentGoalId] = useState(null)
 
   const basePath = `/domains/${domain}/01_active_bets/${bet}`
 
   useEffect(() => {
     fetchBetFiles()
+    fetchGoals()
   }, [domain, bet])
+
+  const fetchGoals = async () => {
+    try {
+      const res = await fetch(`/api/domains/${domain}/goals`)
+      const data = await res.json()
+      setGoals(data.goals || [])
+    } catch (error) {
+      console.error('Failed to fetch goals:', error)
+      setGoals([])
+    }
+  }
 
   useEffect(() => {
     if (!editing && refreshKey > 0) {
@@ -92,6 +107,18 @@ function BetViewer({ refreshKey }) {
         if (res.ok) {
           const data = await res.json()
           loadedFiles[file.key] = data.content
+
+          // Parse goal from status.md frontmatter
+          if (file.key === 'status' && data.content) {
+            try {
+              const parsed = matter(data.content)
+              if (parsed.data.goal) {
+                setCurrentGoalId(parsed.data.goal)
+              }
+            } catch (e) {
+              // Ignore parsing errors
+            }
+          }
         }
       } catch (error) {
         console.error(`Failed to fetch ${file.key}:`, error)
@@ -132,6 +159,39 @@ function BetViewer({ refreshKey }) {
     setEditContent('')
   }
 
+  const handleGoalChange = async (newGoalId) => {
+    try {
+      // Parse current status.md
+      const statusContent = files.status || ''
+      const parsed = matter(statusContent)
+
+      // Update goal in frontmatter
+      if (newGoalId) {
+        parsed.data.goal = newGoalId
+      } else {
+        delete parsed.data.goal
+      }
+
+      // Rebuild the file
+      const newContent = matter.stringify(parsed.content, parsed.data)
+
+      // Save to server
+      await fetch('/api/file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: `${basePath}/status.md`,
+          content: newContent
+        })
+      })
+
+      setCurrentGoalId(newGoalId)
+      setFiles(prev => ({ ...prev, status: newContent }))
+    } catch (error) {
+      console.error('Failed to update goal:', error)
+    }
+  }
+
   const currentFileConfig = BET_FILES.find(f => f.key === activeFile)
   const CurrentIcon = currentFileConfig?.icon || FileText
 
@@ -162,6 +222,21 @@ function BetViewer({ refreshKey }) {
             <Lightbulb size={14} />
             <span style={{ color: 'var(--text-primary)' }}>{bet}</span>
           </div>
+          {goals.length > 0 && (
+            <div className="bet-goal-selector">
+              <Target size={14} />
+              <select
+                value={currentGoalId || ''}
+                onChange={(e) => handleGoalChange(e.target.value || null)}
+                className="goal-select"
+              >
+                <option value="">No goal linked</option>
+                {goals.filter(g => g.status === 'active').map(goal => (
+                  <option key={goal.id} value={goal.id}>{goal.title}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
         <div className="toolbar-actions">
           {editing ? (

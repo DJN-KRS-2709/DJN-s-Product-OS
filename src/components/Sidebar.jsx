@@ -134,6 +134,13 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           Tasks
         </div>
         <div
+          className={`nav-item ${currentView === 'goals' ? 'active' : ''}`}
+          onClick={() => onNavigate('/goals')}
+        >
+          <Target />
+          Goals
+        </div>
+        <div
           className={`nav-item ${currentView === 'calendar' ? 'active' : ''}`}
           onClick={() => onNavigate('/calendar')}
         >
@@ -232,10 +239,19 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
             <div key={domain.name}>
               <div
                 className={`domain-item ${expandedDomains[domain.name] ? 'active' : ''}`}
-                onClick={() => toggleDomain(domain.name)}
               >
-                {expandedDomains[domain.name] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                {domain.name}
+                <span
+                  className="domain-expand"
+                  onClick={(e) => { e.stopPropagation(); toggleDomain(domain.name) }}
+                >
+                  {expandedDomains[domain.name] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </span>
+                <span
+                  className="domain-name"
+                  onClick={() => onNavigate(`/domain/${domain.name}`)}
+                >
+                  {domain.name}
+                </span>
               </div>
               {expandedDomains[domain.name] && (
                 <>

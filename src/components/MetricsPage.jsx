@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { BarChart3, RefreshCw, AlertCircle, Loader2, CheckCircle, XCircle, Clock, Filter, FileCode, Plus, Trash2, Package, X, Database, Settings, Play, Table, TrendingUp, Pencil, Check } from 'lucide-react'
+import { BarChart3, RefreshCw, AlertCircle, Loader2, CheckCircle, XCircle, Clock, Filter, FileCode, Plus, Trash2, Package, X, Database, Settings, Play, Table, TrendingUp, Pencil, Check, Target } from 'lucide-react'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import NotebookViewer from './NotebookViewer'
 
@@ -45,23 +45,38 @@ function MetricsPage() {
   const [loading, setLoading] = useState(true)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
+  const [allGoals, setAllGoals] = useState([]) // All goals across domains
 
-  // Load products from server on mount
+  // Load products and goals on mount
   useEffect(() => {
-    const loadProducts = async () => {
+    const loadData = async () => {
       try {
-        const response = await fetch('/api/metrics/products')
-        if (response.ok) {
-          const data = await response.json()
+        // Load products
+        const prodResponse = await fetch('/api/metrics/products')
+        if (prodResponse.ok) {
+          const data = await prodResponse.json()
           setProductsData(ensureBuiltInProduct(data))
         }
+
+        // Load structure to get all goals
+        const structResponse = await fetch('/api/structure')
+        if (structResponse.ok) {
+          const structure = await structResponse.json()
+          const goals = []
+          for (const domain of structure.domains || []) {
+            for (const goal of domain.goals || []) {
+              goals.push({ ...goal, domain: domain.name })
+            }
+          }
+          setAllGoals(goals)
+        }
       } catch (e) {
-        console.error('Failed to load products:', e)
+        console.error('Failed to load data:', e)
       } finally {
         setLoading(false)
       }
     }
-    loadProducts()
+    loadData()
   }, [])
 
   // Save products to server
@@ -195,6 +210,7 @@ function MetricsPage() {
             onUpdateSource={(sourceId, updates) => updateSource(activeProduct.id, sourceId, updates)}
             onDeleteSource={(sourceId) => deleteSource(activeProduct.id, sourceId)}
             onUpdateProduct={(updates) => updateProduct(activeProduct.id, updates)}
+            goals={allGoals}
           />
         )}
       </div>
@@ -202,6 +218,7 @@ function MetricsPage() {
         <CreateProductModal
           onClose={() => setShowCreateModal(false)}
           onCreate={addProduct}
+          goals={allGoals}
         />
       )}
       {deleteConfirm && (
@@ -252,16 +269,25 @@ function ProductSidebar({ products, activeProductId, onSelectProduct, onCreatePr
   )
 }
 
-function CreateProductModal({ onClose, onCreate }) {
+function CreateProductModal({ onClose, onCreate, goals = [] }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [goalId, setGoalId] = useState('')
 
   const handleSubmit = (e) => {
     e.preventDefault()
     if (name.trim()) {
-      onCreate({ name: name.trim(), description: description.trim() })
+      const product = { name: name.trim(), description: description.trim() }
+      if (goalId) {
+        const goal = goals.find(g => g.id === goalId)
+        product.goalId = goalId
+        product.goalDomain = goal?.domain
+      }
+      onCreate(product)
     }
   }
+
+  const activeGoals = goals.filter(g => g.status === 'active')
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -295,6 +321,23 @@ function CreateProductModal({ onClose, onCreate }) {
                 rows={3}
               />
             </div>
+            {activeGoals.length > 0 && (
+              <div className="form-field">
+                <label htmlFor="product-goal">Link to Goal</label>
+                <select
+                  id="product-goal"
+                  value={goalId}
+                  onChange={e => setGoalId(e.target.value)}
+                >
+                  <option value="">No goal linked</option>
+                  {activeGoals.map(goal => (
+                    <option key={`${goal.domain}-${goal.id}`} value={goal.id}>
+                      {goal.domain}: {goal.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
           <div className="modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>
@@ -337,12 +380,15 @@ function DeleteConfirmModal({ product, onClose, onConfirm }) {
   )
 }
 
-function ProductDashboard({ product, onAddSource, onUpdateSource, onDeleteSource, onUpdateProduct }) {
+function ProductDashboard({ product, onAddSource, onUpdateSource, onDeleteSource, onUpdateProduct, goals = [] }) {
   const [showAddSource, setShowAddSource] = useState(false)
   const [editingSource, setEditingSource] = useState(null)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [editingDescription, setEditingDescription] = useState(false)
   const [descriptionValue, setDescriptionValue] = useState(product?.description || '')
+
+  const activeGoals = goals.filter(g => g.status === 'active')
+  const linkedGoal = goals.find(g => g.id === product?.goalId)
 
   const sources = product?.sources || []
 
@@ -397,6 +443,29 @@ function ProductDashboard({ product, onAddSource, onUpdateSource, onDeleteSource
             {product?.description || 'Click to add description'}
             <Pencil size={14} className="edit-icon" />
           </p>
+        )}
+        {activeGoals.length > 0 && (
+          <div className="product-goal-selector">
+            <Target size={14} />
+            <select
+              value={product?.goalId || ''}
+              onChange={(e) => {
+                const newGoalId = e.target.value || null
+                const goal = goals.find(g => g.id === newGoalId)
+                onUpdateProduct({
+                  goalId: newGoalId,
+                  goalDomain: goal?.domain || null
+                })
+              }}
+            >
+              <option value="">No goal linked</option>
+              {activeGoals.map(goal => (
+                <option key={`${goal.domain}-${goal.id}`} value={goal.id}>
+                  {goal.domain}: {goal.title}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
         <button
           className="metrics-refresh"
@@ -2086,6 +2155,36 @@ const styles = `
 .btn-icon:first-child:hover {
   background: var(--accent-bg);
   color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+/* Product Goal Selector */
+.product-goal-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
+
+.product-goal-selector svg {
+  color: var(--accent-purple, #8250df);
+  flex-shrink: 0;
+}
+
+.product-goal-selector select {
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  min-width: 200px;
+}
+
+.product-goal-selector select:focus {
+  outline: none;
   border-color: var(--accent-color);
 }
 `

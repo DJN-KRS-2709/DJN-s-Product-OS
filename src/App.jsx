@@ -3,6 +3,7 @@ import { Routes, Route, useNavigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import Dashboard from './components/Dashboard'
 import TaskBoard from './components/TaskBoard'
+import GoalsPage from './components/GoalsPage'
 import DocumentViewer from './components/DocumentViewer'
 import BetViewer from './components/BetViewer'
 import FolderBrowser from './components/FolderBrowser'
@@ -113,6 +114,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} />} />
           <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} />} />
+          <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} />} />
           <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
           <Route path="/report" element={<ReportPage currentUser={currentUser} />} />
           <Route path="/slack" element={<SlackPage currentUser={currentUser} />} />
