@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut, Link2, Search, Plus } from 'lucide-react'
 
 function ReportPage({ currentUser }) {
   const [reports, setReports] = useState([])
@@ -9,6 +9,10 @@ function ReportPage({ currentUser }) {
   const [sending, setSending] = useState(false)
   const [results, setResults] = useState(null)
   const [previewTicket, setPreviewTicket] = useState(null)
+  const [linkingBet, setLinkingBet] = useState(null)
+
+  // Groove linking modal state
+  const [grooveModal, setGrooveModal] = useState(null) // { report, searchQuery, results, searching, selected }
 
   // Jira authentication state
   const [jiraAuthenticated, setJiraAuthenticated] = useState(false)
@@ -128,6 +132,89 @@ function ReportPage({ currentUser }) {
       setError(e.message)
     } finally {
       setSending(false)
+    }
+  }
+
+  // Open the Groove linking modal
+  const openGrooveModal = async (report) => {
+    setGrooveModal({
+      report,
+      searchQuery: report.bet,
+      results: [],
+      searching: true,
+      selected: null
+    })
+    // Initial search with bet name
+    searchGrooveInitiatives(report.bet)
+  }
+
+  // Search for existing initiatives
+  const searchGrooveInitiatives = useCallback(async (query) => {
+    if (!query || query.length < 2) {
+      setGrooveModal(prev => prev ? { ...prev, results: [], searching: false } : null)
+      return
+    }
+
+    setGrooveModal(prev => prev ? { ...prev, searching: true } : null)
+
+    try {
+      const response = await fetch(`/api/groove/search?query=${encodeURIComponent(query)}`)
+      const data = await response.json()
+      setGrooveModal(prev => prev ? {
+        ...prev,
+        results: data.initiatives || [],
+        searching: false
+      } : null)
+    } catch (e) {
+      console.error('Search error:', e)
+      setGrooveModal(prev => prev ? { ...prev, results: [], searching: false } : null)
+    }
+  }, [])
+
+  // Debounce search
+  useEffect(() => {
+    if (!grooveModal?.searchQuery) return
+    const timer = setTimeout(() => {
+      searchGrooveInitiatives(grooveModal.searchQuery)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [grooveModal?.searchQuery, searchGrooveInitiatives])
+
+  // Complete the Groove linking
+  const completeGrooveLink = async (existingInitiativeId = null) => {
+    if (!grooveModal) return
+
+    const { report } = grooveModal
+    setLinkingBet(report.bet)
+    setGrooveModal(null)
+
+    try {
+      const response = await fetch('/api/groove/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          betName: report.bet,
+          jiraTicket: report.jiraTicket,
+          domain: report.domain,
+          statusPath: report.statusPath,
+          user: currentUser,
+          existingInitiativeId
+        })
+      })
+      const data = await response.json()
+      if (data.error) {
+        if (data.error.includes('401') || data.error.includes('authenticate')) {
+          setError('Groove API authentication failed. Please check service account permissions.')
+        } else {
+          setError(data.error)
+        }
+      } else if (data.success) {
+        fetchReports()
+      }
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLinkingBet(null)
     }
   }
 
@@ -301,14 +388,53 @@ function ReportPage({ currentUser }) {
                     <span className="report-bet-name">{report.bet}</span>
                     <span className="report-domain">{report.domain}</span>
                   </div>
-                  <a
-                    href={`https://spotify.atlassian.net/browse/${report.jiraTicket}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="report-ticket-link"
-                  >
-                    {report.jiraTicket}
-                  </a>
+                  <div className="report-links">
+                    <a
+                      href={`https://spotify.atlassian.net/browse/${report.jiraTicket}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="report-ticket-link"
+                    >
+                      {report.jiraTicket}
+                    </a>
+                    {report.grooveInitiative && (
+                      <a
+                        href={`https://groove.spotify.net/initiative/${report.grooveInitiative}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="report-groove-link"
+                        title="Groove Initiative"
+                      >
+                        {report.grooveInitiative}
+                      </a>
+                    )}
+                    {report.grooveDoD && (
+                      <a
+                        href={`https://groove.spotify.net/dod/${report.grooveDoD}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="report-groove-link dod"
+                        title="Groove DoD"
+                      >
+                        {report.grooveDoD}
+                      </a>
+                    )}
+                    {!report.grooveInitiative && (
+                      <button
+                        onClick={() => openGrooveModal(report)}
+                        className="report-link-groove-btn"
+                        disabled={linkingBet === report.bet}
+                        title="Link to Groove Initiative"
+                      >
+                        {linkingBet === report.bet ? (
+                          <Loader2 size={12} className="spinner" />
+                        ) : (
+                          <Link2 size={12} />
+                        )}
+                        Link to Groove
+                      </button>
+                    )}
+                  </div>
                   <button
                     className="report-preview-btn"
                     onClick={() => setPreviewTicket(previewTicket === report.jiraTicket ? null : report.jiraTicket)}
@@ -326,6 +452,73 @@ function ReportPage({ currentUser }) {
             ))}
           </div>
         </>
+      )}
+
+      {/* Groove Linking Modal */}
+      {grooveModal && (
+        <div className="groove-modal-overlay" onClick={() => setGrooveModal(null)}>
+          <div className="groove-modal" onClick={e => e.stopPropagation()}>
+            <div className="groove-modal-header">
+              <h3>Link to Groove</h3>
+              <button className="groove-modal-close" onClick={() => setGrooveModal(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="groove-modal-body">
+              <p className="groove-modal-bet-name">
+                Linking: <strong>{grooveModal.report.bet}</strong>
+              </p>
+
+              <div className="groove-search-input">
+                <Search size={16} />
+                <input
+                  type="text"
+                  placeholder="Search existing initiatives..."
+                  value={grooveModal.searchQuery}
+                  onChange={(e) => setGrooveModal(prev => ({ ...prev, searchQuery: e.target.value }))}
+                  autoFocus
+                />
+                {grooveModal.searching && <Loader2 size={16} className="spinner" />}
+              </div>
+
+              <div className="groove-search-results">
+                {grooveModal.results.length > 0 ? (
+                  <>
+                    <p className="groove-results-label">Existing initiatives:</p>
+                    {grooveModal.results.map(init => (
+                      <button
+                        key={init.id}
+                        className="groove-result-item"
+                        onClick={() => completeGrooveLink(init.id)}
+                      >
+                        <div className="groove-result-info">
+                          <span className="groove-result-id">{init.id}</span>
+                          <span className="groove-result-title">{init.title}</span>
+                        </div>
+                        <span className={`groove-result-status ${init.status?.toLowerCase()}`}>
+                          {init.status}
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                ) : !grooveModal.searching && grooveModal.searchQuery.length >= 2 ? (
+                  <p className="groove-no-results">No matching initiatives found</p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="groove-modal-footer">
+              <button
+                className="groove-create-new-btn"
+                onClick={() => completeGrooveLink(null)}
+              >
+                <Plus size={16} />
+                Create New Initiative
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

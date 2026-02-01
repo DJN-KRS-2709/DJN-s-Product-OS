@@ -144,16 +144,16 @@ async function loadSlackSecrets() {
   const client = getSecretManagerClient();
   if (!client) return;
 
-  // Load Slack User Token (for token mode)
+  // Load Slack Bot User Token (for token mode)
   if (!slackUserToken) {
     try {
       const [version] = await client.accessSecretVersion({
-        name: `projects/${GCP_PROJECT}/secrets/slack-user-token/versions/latest`
+        name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
       });
       slackUserToken = version.payload.data.toString('utf8');
-      console.log('Loaded Slack user token from Secret Manager');
+      console.log('Loaded Slack bot user token from Secret Manager');
     } catch (e) {
-      if (e.code !== 5) console.log('Could not load Slack user token:', e.message);
+      if (e.code !== 5) console.log('Could not load Slack bot user token:', e.message);
     }
   }
 
@@ -412,8 +412,19 @@ app.get('/api/structure', async (req, res) => {
           name: domain,
           path: `/domains/${domain}`,
           folders: [],
-          activeBets: []
+          activeBets: [],
+          goals: []
         };
+
+        // Try to load goals for this domain
+        try {
+          const goalsPath = path.join(domainPath, 'goals.md');
+          const goalsContent = await fs.readFile(goalsPath, 'utf-8');
+          const parsed = matter(goalsContent);
+          domainData.goals = parsed.data.goals || [];
+        } catch (e) {
+          // No goals.md file
+        }
 
         const contents = await fs.readdir(domainPath);
         for (const item of contents) {
@@ -517,6 +528,19 @@ app.get('/api/bets', async (req, res) => {
     const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
     const domains = await fs.readdir(domainsPath);
 
+    // First, load all domain goals for lookup
+    const domainGoals = {};
+    for (const domain of domains) {
+      try {
+        const goalsPath = path.join(domainsPath, domain, 'goals.md');
+        const goalsContent = await fs.readFile(goalsPath, 'utf-8');
+        const parsed = matter(goalsContent);
+        domainGoals[domain] = parsed.data.goals || [];
+      } catch (e) {
+        domainGoals[domain] = [];
+      }
+    }
+
     for (const domain of domains) {
       const betsPath = path.join(domainsPath, domain, '01_active_bets');
       try {
@@ -541,7 +565,7 @@ app.get('/api/bets', async (req, res) => {
                 const content = await fs.readFile(filePath, 'utf-8');
                 bet.files[file.replace('.md', '')] = content;
 
-                // Parse priority and owner from status.md frontmatter
+                // Parse priority, owner, and goal from status.md frontmatter
                 if (file === 'status.md') {
                   const parsed = matter(content);
                   if (parsed.data.priority !== undefined) {
@@ -549,6 +573,15 @@ app.get('/api/bets', async (req, res) => {
                   }
                   if (parsed.data.owner !== undefined) {
                     bet.owner = parsed.data.owner;
+                  }
+                  if (parsed.data.goal !== undefined) {
+                    bet.goalId = parsed.data.goal;
+                    // Look up goal title from domain goals
+                    const goals = domainGoals[domain] || [];
+                    const goal = goals.find(g => g.id === parsed.data.goal);
+                    if (goal) {
+                      bet.goalTitle = goal.title;
+                    }
                   }
                 }
               }
@@ -655,6 +688,54 @@ app.get('/api/folder', async (req, res) => {
     res.json(contents);
   } catch (error) {
     res.status(404).json({ error: 'Folder not found' });
+  }
+});
+
+// Parse goals.md file to extract structured goals
+function parseGoalsFile(content) {
+  const parsed = matter(content);
+  const goals = parsed.data.goals || [];
+  return {
+    goals,
+    content: parsed.content,
+    raw: content
+  };
+}
+
+// Get goals for a domain
+app.get('/api/domains/:domain/goals', async (req, res) => {
+  try {
+    const { domain } = req.params;
+    const goalsPath = path.join(WORKSPACE_ROOT, 'domains', domain, 'goals.md');
+
+    try {
+      const content = await fs.readFile(goalsPath, 'utf-8');
+      const parsed = parseGoalsFile(content);
+      res.json(parsed);
+    } catch (e) {
+      // No goals.md file yet - return empty structure
+      res.json({ goals: [], content: '', raw: '' });
+    }
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Save goals for a domain
+app.post('/api/domains/:domain/goals', async (req, res) => {
+  try {
+    const { domain } = req.params;
+    const { goals, content } = req.body;
+    const goalsPath = path.join(WORKSPACE_ROOT, 'domains', domain, 'goals.md');
+
+    // Build the goals.md content with YAML frontmatter
+    const frontmatter = { goals };
+    const fileContent = matter.stringify(content || '', frontmatter);
+
+    await fs.writeFile(goalsPath, fileContent, 'utf-8');
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 
@@ -1090,6 +1171,75 @@ function extractJiraTicket(content) {
   return match ? match[1] : null;
 }
 
+function extractGrooveInitiative(content) {
+  const match = content.match(/\*\*Groove Initiative:\*\*\s*(\S+)/i);
+  return match ? match[1] : null;
+}
+
+function extractGrooveDoD(content) {
+  const match = content.match(/\*\*Groove DoD:\*\*\s*(\S+)/i);
+  return match ? match[1] : null;
+}
+
+// Groove API helpers using Spotify Service Auth
+const { Client: ServiceAuthClient } = require('@spotify-internal/node-service-auth');
+const WORK_GRAPH_URL = 'https://work-graph-internal.spotify.net/graphql';
+
+// Singleton service auth client
+let grooveClient = null;
+let grooveClientReady = false;
+
+async function getGrooveClient() {
+  if (grooveClient && grooveClientReady) {
+    return grooveClient;
+  }
+
+  if (!grooveClient) {
+    grooveClient = new ServiceAuthClient('http://work-graph-internal', {
+      serviceName: 'pm-os',
+      logOnPrefetcherMissing: false,
+      credentialsType: 'impersonated',
+      serviceAccount: 'fine-project@fine-pm-em-staff.iam.gserviceaccount.com'
+    });
+  }
+
+  if (!grooveClientReady) {
+    await grooveClient.startPrefetcher();
+    grooveClientReady = true;
+    console.log('Groove service auth initialized');
+  }
+
+  return grooveClient;
+}
+
+async function queryGroove(query, variables = {}) {
+  const client = await getGrooveClient();
+  const headers = await client.getHeadersWithServiceAuth();
+
+  const response = await fetch(WORK_GRAPH_URL, {
+    method: 'POST',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ query, variables })
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('Groove API error:', response.status, errorText);
+    throw new Error(`Groove API error: ${response.status}`);
+  }
+
+  const data = await response.json();
+  if (data.errors) {
+    console.error('Groove GraphQL errors:', JSON.stringify(data.errors));
+    throw new Error('Groove GraphQL error: ' + data.errors[0]?.message);
+  }
+
+  return data;
+}
+
 // Helper to generate Jira update text from status.md (structured format for internal tracking)
 function generateJiraUpdateText(betName, content) {
   const parts = [];
@@ -1339,10 +1489,14 @@ app.get('/api/report/preview', async (req, res) => {
 
             if (jiraTicket && jiraTicket !== 'FTI-XXX') {
               const updateText = generateJiraUpdateText(betDir, content);
+              const grooveInitiative = extractGrooveInitiative(content);
+              const grooveDoD = extractGrooveDoD(content);
               reports.push({
                 bet: betDir,
                 domain,
                 jiraTicket,
+                grooveInitiative,
+                grooveDoD,
                 updateText,
                 statusPath: `/domains/${domain}/01_active_bets/${betDir}/status.md`
               });
@@ -1449,6 +1603,189 @@ app.post('/api/report/send', async (req, res) => {
   }
 
   res.json({ results });
+});
+
+// Groove API endpoints
+app.get('/api/groove/details', async (req, res) => {
+  const { initiativeId, dodId } = req.query;
+
+  if (!initiativeId && !dodId) {
+    return res.status(400).json({ error: 'Either initiativeId or dodId required' });
+  }
+
+  try {
+    const results = {};
+
+    if (initiativeId) {
+      const data = await queryGroove(`
+        query GetInitiative($id: ID!) {
+          initiative(id: $id) { id title status }
+        }
+      `, { id: initiativeId });
+      results.initiative = data.data?.initiative;
+    }
+
+    if (dodId) {
+      const data = await queryGroove(`
+        query GetDoD($id: ID!) {
+          definitionOfDone(id: $id) { id title status }
+        }
+      `, { id: dodId });
+      results.dod = data.data?.definitionOfDone;
+    }
+
+    res.json(results);
+  } catch (e) {
+    console.error('Groove details error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Default FinE org ID and parent initiative for Groove
+const FINE_ORG_ID = 'a3761b6b-e1f9-4c5f-9336-160fc211348b';
+const FINE_PARENT_INITIATIVE = 'INIT-816';
+
+// Search for existing initiatives (like groove-web)
+app.get('/api/groove/search', async (req, res) => {
+  const { query } = req.query;
+
+  if (!query || query.length < 2) {
+    return res.json({ initiatives: [] });
+  }
+
+  try {
+    // Use the same search query as groove-web
+    const searchData = await queryGroove(`
+      query Search($searchText: String!, $limit: Int) {
+        search(searchText: $searchText, limit: $limit) {
+          results {
+            id
+            title
+            type
+          }
+        }
+      }
+    `, { searchText: query, limit: 20 });
+
+    // Filter for initiatives only and map to expected format
+    const initiatives = (searchData.data?.search?.results || [])
+      .filter(r => r.type === 'initiative')
+      .slice(0, 10)
+      .map(r => ({
+        id: r.id,
+        title: r.title,
+        status: null, // Status not available from search
+        ownerEmail: null
+      }));
+
+    res.json({ initiatives });
+  } catch (e) {
+    console.error('Groove search error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/groove/link', express.json(), async (req, res) => {
+  const { betName, jiraTicket, domain, statusPath, user, existingInitiativeId } = req.body;
+
+  if (!betName || !statusPath) {
+    return res.status(400).json({ error: 'betName and statusPath required' });
+  }
+
+  const ownerEmail = user ? `${user}@spotify.com` : 'jamals@spotify.com';
+
+  try {
+    let initiativeId;
+
+    if (existingInitiativeId) {
+      // Use existing initiative
+      console.log('Linking to existing Initiative:', existingInitiativeId);
+      initiativeId = existingInitiativeId;
+    } else {
+      // Create new Initiative for the bet
+      console.log('Creating new Groove Initiative for bet:', betName);
+
+      const initData = await queryGroove(`
+        mutation CreateInitiative($initiative: InitiativeCreate!) {
+          createInitiative(initiative: $initiative) {
+            id
+            title
+          }
+        }
+      `, {
+        initiative: {
+          title: betName,
+          description: jiraTicket
+            ? `Jira: ${jiraTicket}\n\nBet for ${domain || 'FinE'}`
+            : `Bet: ${betName}`,
+          orgId: FINE_ORG_ID,
+          priority: 'P2',
+          ownerEmail: ownerEmail,
+          status: 'IN_PLANNING'
+        }
+      });
+
+      initiativeId = initData.data?.createInitiative?.id;
+
+      if (!initiativeId) {
+        throw new Error('Failed to create Initiative: ' + JSON.stringify(initData));
+      }
+
+      console.log('Created Initiative:', initiativeId);
+    }
+
+    // Create DoD under the Initiative
+    // Use "Product Discovery" for new initiatives, "MVP" for linking to existing ones
+    const dodTitle = existingInitiativeId
+      ? `${betName}: MVP`
+      : `${betName}: Product Discovery`;
+    const dodDescription = existingInitiativeId
+      ? `Definition of Done for ${betName}`
+      : `Product discovery phase for ${betName}`;
+
+    const dodData = await queryGroove(`
+      mutation CreateDoD($dod: DefinitionOfDoneCreate!) {
+        createDefinitionOfDone(definitionOfDone: $dod) {
+          id
+          title
+        }
+      }
+    `, {
+      dod: {
+        title: dodTitle,
+        description: dodDescription,
+        ownerEmail: ownerEmail,
+        orgId: FINE_ORG_ID,
+        initiativeId: initiativeId
+      }
+    });
+
+    const dodId = dodData.data?.createDefinitionOfDone?.id;
+
+    if (!dodId) {
+      throw new Error('Failed to create DoD: ' + JSON.stringify(dodData));
+    }
+
+    console.log('Created DoD:', dodId);
+
+    // Update status.md with Groove IDs
+    const fullStatusPath = path.join(WORKSPACE_ROOT, statusPath);
+    let content = await fs.readFile(fullStatusPath, 'utf-8');
+
+    // Add Groove IDs after Jira Ticket line
+    if (!content.includes('**Groove Initiative:**')) {
+      content = content.replace(
+        /(\*\*Jira Ticket:\*\*[^\n]*)/,
+        `$1\n**Groove Initiative:** ${initiativeId}\n**Groove DoD:** ${dodId}`
+      );
+      await fs.writeFile(fullStatusPath, content, 'utf-8');
+    }
+
+    res.json({ success: true, initiativeId, dodId });
+  } catch (e) {
+    console.error('Groove link error:', e);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // Slack OAuth routes

@@ -2172,6 +2172,275 @@ a.nav-item {
   word-break: break-word;
 }
 
+.report-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.report-groove-link {
+  padding: 4px 10px;
+  background: rgba(163, 113, 247, 0.15);
+  border-radius: 4px;
+  color: var(--accent-purple);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  font-family: 'JetBrains Mono', monospace;
+  transition: all 0.2s ease;
+}
+
+.report-groove-link:hover {
+  background: rgba(163, 113, 247, 0.25);
+}
+
+.report-groove-link.dod {
+  background: rgba(63, 185, 80, 0.15);
+  color: var(--accent-green);
+}
+
+.report-groove-link.dod:hover {
+  background: rgba(63, 185, 80, 0.25);
+}
+
+.report-link-groove-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.report-link-groove-btn:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  border-color: var(--accent-purple);
+  color: var(--accent-purple);
+}
+
+.report-link-groove-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+[data-theme="dark"] .report-groove-link {
+  background: rgba(163, 113, 247, 0.2);
+}
+
+[data-theme="dark"] .report-groove-link:hover {
+  background: rgba(163, 113, 247, 0.3);
+}
+
+[data-theme="dark"] .report-groove-link.dod {
+  background: rgba(63, 185, 80, 0.2);
+}
+
+[data-theme="dark"] .report-groove-link.dod:hover {
+  background: rgba(63, 185, 80, 0.3);
+}
+
+/* Groove Linking Modal */
+.groove-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.groove-modal {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  width: 500px;
+  max-width: 90vw;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+}
+
+.groove-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.groove-modal-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.groove-modal-close {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  border-radius: 4px;
+}
+
+.groove-modal-close:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.groove-modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.groove-modal-bet-name {
+  margin: 0 0 16px 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.groove-search-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
+.groove-search-input input {
+  flex: 1;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  outline: none;
+}
+
+.groove-search-input svg {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.groove-search-results {
+  min-height: 100px;
+}
+
+.groove-results-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 0 0 8px 0;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.groove-result-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.groove-result-item:hover {
+  border-color: var(--accent-purple);
+  background: var(--bg-tertiary);
+}
+
+.groove-result-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.groove-result-id {
+  font-size: 11px;
+  color: var(--accent-purple);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.groove-result-title {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.groove-result-status {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.groove-result-status.in_planning {
+  background: rgba(59, 130, 246, 0.15);
+  color: var(--accent);
+}
+
+.groove-result-status.in_progress {
+  background: rgba(234, 179, 8, 0.15);
+  color: #eab308;
+}
+
+.groove-result-status.completed {
+  background: rgba(63, 185, 80, 0.15);
+  color: var(--accent-green);
+}
+
+.groove-no-results {
+  text-align: center;
+  color: var(--text-secondary);
+  padding: 20px;
+  font-size: 14px;
+}
+
+.groove-modal-footer {
+  padding: 16px 20px;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.groove-create-new-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  background: var(--accent-purple);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.groove-create-new-btn:hover {
+  background: #9061e0;
+}
+
 /* Jira Auth Styles */
 .jira-auth-card {
   max-width: 480px;
@@ -3889,4 +4158,351 @@ a.nav-item {
 .excalidraw-placeholder p {
   font-size: 14px;
   margin: 0;
+}
+
+/* ===== Domain Goals ===== */
+
+/* Domain Header */
+.domain-header {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+
+.domain-header-content {
+  padding: 16px;
+}
+
+.domain-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+
+.domain-header-title svg {
+  color: var(--accent-purple);
+}
+
+.domain-goals-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.domain-goals-empty .btn-link {
+  color: var(--accent-blue);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0;
+}
+
+.domain-goals-empty .btn-link:hover {
+  text-decoration: underline;
+}
+
+.domain-goals-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.domain-goal-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.domain-goal-title {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.domain-goal-bets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.domain-goal-bets.no-bets {
+  color: var(--accent-amber);
+}
+
+.domain-goal-bets svg {
+  opacity: 0.7;
+}
+
+/* Goals Editor Modal */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  width: 100%;
+  max-width: 560px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.modal-header h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--border-color);
+}
+
+.goals-empty {
+  text-align: center;
+  padding: 20px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.goals-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goal-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+}
+
+.goal-drag-handle {
+  color: var(--text-muted);
+  cursor: grab;
+  padding: 4px;
+}
+
+.goal-drag-handle:active {
+  cursor: grabbing;
+}
+
+.goal-title-input {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.goal-title-input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+}
+
+.goal-status-select {
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.goal-status-select:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+}
+
+.add-goal-btn {
+  margin-top: 12px;
+  width: 100%;
+  justify-content: center;
+}
+
+.btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.btn-icon:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.btn-icon.danger:hover {
+  background: rgba(248, 81, 73, 0.1);
+  color: var(--accent-red);
+}
+
+/* Dashboard Goals Summary */
+.goals-summary {
+  padding: 16px;
+}
+
+.goals-domain-section {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.goals-domain-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.goals-domain-section:first-child {
+  padding-top: 0;
+}
+
+.goals-domain-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.goals-domain-name:hover {
+  color: var(--accent-blue);
+}
+
+.goals-domain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.goal-summary-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+}
+
+.goal-summary-title {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.goal-summary-bets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.goal-summary-bets.no-bets {
+  color: var(--accent-amber);
+  background: rgba(207, 106, 0, 0.1);
+}
+
+/* Bet Card Goal Badge */
+.bet-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bet-card-goal {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--accent-purple);
+  background: rgba(130, 80, 223, 0.1);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+/* BetViewer Goal Selector */
+.bet-goal-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.bet-goal-selector svg {
+  color: var(--accent-purple);
+}
+
+.goal-select {
+  padding: 4px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  min-width: 180px;
+}
+
+.goal-select:focus {
+  outline: none;
+  border-color: var(--accent-blue);
 }
