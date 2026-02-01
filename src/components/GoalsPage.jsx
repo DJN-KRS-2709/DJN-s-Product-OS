@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Target, Lightbulb, Edit3, Plus, ChevronRight, BarChart3, X } from 'lucide-react'
 import GoalsEditor from './GoalsEditor'
-import matter from 'gray-matter'
 
 function GoalsPage({ structure, onNavigate, refreshKey }) {
   const [domainGoals, setDomainGoals] = useState({})
@@ -88,28 +87,12 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
 
   const linkBetToGoal = async (bet, goalId) => {
     try {
-      // Fetch current status.md
-      const statusPath = `/domains/${bet.domain}/01_active_bets/${bet.name}/status.md`
-      const res = await fetch(`/api/file?path=${encodeURIComponent(statusPath)}`)
-      let content = ''
-      if (res.ok) {
-        const data = await res.json()
-        content = data.content || ''
-      }
-
-      // Parse and update frontmatter
-      const parsed = matter(content)
-      parsed.data.goal = goalId
-
-      // Save updated file
-      const newContent = matter.stringify(parsed.content, parsed.data)
-      await fetch('/api/file', {
+      await fetch('/api/bets/goal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: statusPath, content: newContent })
+        body: JSON.stringify({ domain: bet.domain, bet: bet.name, goalId })
       })
 
-      // Refresh bets
       fetchBets()
       setLinkingGoal(null)
     } catch (error) {
@@ -119,22 +102,10 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
 
   const unlinkBet = async (bet) => {
     try {
-      const statusPath = `/domains/${bet.domain}/01_active_bets/${bet.name}/status.md`
-      const res = await fetch(`/api/file?path=${encodeURIComponent(statusPath)}`)
-      let content = ''
-      if (res.ok) {
-        const data = await res.json()
-        content = data.content || ''
-      }
-
-      const parsed = matter(content)
-      delete parsed.data.goal
-
-      const newContent = matter.stringify(parsed.content, parsed.data)
-      await fetch('/api/file', {
+      await fetch('/api/bets/goal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: statusPath, content: newContent })
+        body: JSON.stringify({ domain: bet.domain, bet: bet.name, goalId: null })
       })
 
       fetchBets()
@@ -315,7 +286,10 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
                                   <div
                                     key={bet.path}
                                     className="goal-link-item"
-                                    onClick={() => linkBetToGoal(bet, goal.id)}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      linkBetToGoal(bet, goal.id)
+                                    }}
                                   >
                                     <Lightbulb size={12} />
                                     {bet.name}
@@ -344,7 +318,10 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
                                   <div
                                     key={product.id}
                                     className="goal-link-item"
-                                    onClick={() => linkProductToGoal(product, goal.id, domain.name)}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      linkProductToGoal(product, goal.id, domain.name)
+                                    }}
                                   >
                                     <BarChart3 size={12} />
                                     {product.name}

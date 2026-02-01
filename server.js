@@ -628,6 +628,37 @@ app.post('/api/bets/priorities', async (req, res) => {
   }
 });
 
+// Update bet goal link
+app.post('/api/bets/goal', async (req, res) => {
+  try {
+    const { domain, bet, goalId } = req.body; // goalId: null to unlink
+
+    const statusPath = path.join(WORKSPACE_ROOT, 'domains', domain, '01_active_bets', bet, 'status.md');
+
+    let content = '';
+    try {
+      content = await fs.readFile(statusPath, 'utf-8');
+    } catch (e) {
+      // File doesn't exist, start with empty content
+    }
+
+    const parsed = matter(content);
+
+    if (goalId) {
+      parsed.data.goal = goalId;
+    } else {
+      delete parsed.data.goal;
+    }
+
+    const updated = matter.stringify(parsed.content, parsed.data);
+    await fs.writeFile(statusPath, updated, 'utf-8');
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Get contradictions
 app.get('/api/contradictions', async (req, res) => {
   try {
