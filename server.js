@@ -73,7 +73,12 @@ async function syncWorkspaceRepo() {
     console.log('Pulling latest workspace data...');
     execSync('git pull', { cwd: workspaceDir, stdio: 'inherit' });
   } catch {
-    // Repo doesn't exist, clone it
+    // .git doesn't exist - remove directory if it exists and clone fresh
+    try {
+      await fs.rm(workspaceDir, { recursive: true, force: true });
+    } catch {
+      // Directory doesn't exist, that's fine
+    }
     console.log(`Cloning workspace repo: ${WORKSPACE_REPO}`);
     execSync(`git clone ${WORKSPACE_REPO} workspace-data`, {
       cwd: __dirname,
