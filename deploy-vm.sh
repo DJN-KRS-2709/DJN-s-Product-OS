@@ -22,7 +22,7 @@ find . -name '.DS_Store' -delete 2>/dev/null || true
 # Note: We include node_modules because @spotify-internal packages require npm auth
 # Native modules will be rebuilt on the VM
 echo "Packaging app..."
-tar --exclude='.git' --exclude='._*' --exclude='.DS_Store' --no-xattrs -czf /tmp/pm-os.tar.gz .
+tar --exclude='.git' --exclude='._*' --exclude='.DS_Store' --exclude='.env.local' --exclude='workspace-data' --no-xattrs -czf /tmp/pm-os.tar.gz .
 
 # Copy to VM via IAP tunnel (since no external IP)
 echo "Copying to VM..."
@@ -156,7 +156,7 @@ gcloud compute ssh ${INSTANCE} \
     sudo mkdir -p "$CLAUDE_DIR"
     sudo tee "$CLAUDE_DIR/settings.json" > /dev/null << CLAUDE_EOF
 {
-  "model": "claude-sonnet-4-5-20250514",
+  "model": "claude-opus-4-5@20251101",
   "env": {
     "CLAUDE_CODE_USE_VERTEX": "1",
     "CLOUD_ML_REGION": "global",
@@ -167,7 +167,7 @@ gcloud compute ssh ${INSTANCE} \
 CLAUDE_EOF
     sudo chown -R ${SERVICE_USER}:${SERVICE_USER} "$CLAUDE_DIR"
 
-    # Install gcloud credentials for Claude Code (copied from deployer's machine)
+    # Install gcloud credentials for Claude Code
     GCLOUD_DIR="${SERVICE_HOME}/.config/gcloud"
     sudo mkdir -p "$GCLOUD_DIR"
     if [ -f /tmp/adc.json ]; then
@@ -182,6 +182,15 @@ CLAUDE_EOF
         sudo rm -f /tmp/credentials.db
     fi
     sudo chown -R ${SERVICE_USER}:${SERVICE_USER} "$GCLOUD_DIR"
+
+    # Also copy credentials to root for terminal access
+    sudo mkdir -p /root/.config/gcloud
+    sudo cp "$GCLOUD_DIR/application_default_credentials.json" /root/.config/gcloud/ 2>/dev/null || true
+    sudo cp "$GCLOUD_DIR/credentials.db" /root/.config/gcloud/ 2>/dev/null || true
+    sudo chown root:root /root/.config/gcloud/application_default_credentials.json 2>/dev/null || true
+    sudo chown root:root /root/.config/gcloud/credentials.db 2>/dev/null || true
+    sudo chmod 600 /root/.config/gcloud/application_default_credentials.json 2>/dev/null || true
+    sudo chmod 600 /root/.config/gcloud/credentials.db 2>/dev/null || true
 
     # Configure MCP servers (always ensure they are set up)
     echo "Configuring MCP servers..."
