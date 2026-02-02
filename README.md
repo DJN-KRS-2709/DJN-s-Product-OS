@@ -1,162 +1,250 @@
-# Product Operating System
+<p align="center">
+  <img src="public/logo.svg" alt="PM OS" width="120" height="120" />
+</p>
 
-A local dashboard for managing product bets, tasks, and team coordination.
+<h1 align="center">PM OS</h1>
 
-## Quick Start
+<p align="center">
+  <strong>The AI-native operating system for product managers.</strong>
+</p>
 
-Run the setup script to install everything automatically:
-
-```bash
-cd ui
-./setup.sh
-```
-
-This will:
-- Install Homebrew (if needed)
-- Install Node.js (if needed)
-- Install npm dependencies
-- Create `.env.local` template
-
-Then start the server:
-
-```bash
-npm run dev
-```
-
-Open http://localhost:5847 in your browser.
+<p align="center">
+  Product management, reimagined for AI.
+</p>
 
 ---
 
-## Manual Setup
+## The Problem
 
-If you prefer to set things up manually, or if the script doesn't work for your system:
+You're a PM trying to use AI. But your workflow looks like this:
 
-## Prerequisites
+1. Copy context from Jira into ChatGPT
+2. Get AI to help you think
+3. Copy the output back into Jira
+4. Repeat 47 times per day
 
-### 1. Install Node.js
+Your tools are fighting you. Jira wasn't built for AI. Neither was Confluence, Notion, or whatever else you're duct-taping together.
 
-Node.js is required to run this application. It includes npm (Node Package Manager) which we use to install dependencies.
+## The Solution
 
-**macOS (recommended method):**
+PM OS is a **markdown-first, AI-native product management system** designed to work seamlessly with AI coding assistants like Claude Code.
 
-Open Terminal (press `Cmd + Space`, type "Terminal", press Enter) and run:
+```
+You: "Generate a status update for all my active bets and post to Jira"
+AI:  Done. Posted updates to FTI-522, FTI-523, FTI-531.
+```
+
+```
+You: "Create a new bet for revenue reconciliation with Groove tracking"
+AI:  Created Initiative, DoD, and Epic. Synced to Jira as FTI-547.
+```
+
+```
+You: "What's the status of the subledger migration?"
+AI:  *reads your markdown files, queries BigQuery, synthesizes across docs*
+```
+
+---
+
+## How It Works
+
+### Markdown-first artifacts
+
+Every bet, decision, and update lives in structured markdown that AI can read and write:
+
+```
+domains/
+├── payments/
+│   └── 01_active_bets/
+│       └── revenue-reconciliation/
+│           ├── hypothesis.md
+│           ├── status.md
+│           ├── evidence.md
+│           └── decision_log.md
+```
+
+### AI-native skills
+
+Built-in commands that let AI do real PM work:
+
+| Command | What it does |
+|---------|--------------|
+| `/report` | Generate status updates and post to Jira |
+| `/link-groove` | Create Initiative → DoD → Epic in Groove (syncs to Jira) |
+| `/ralph-wiggum` | Stress-test your docs for contradictions |
+
+### Deep integrations
+
+- **Jira** — Read tickets, post comments, sync status
+- **Groove** — Create and manage work items in Spotify's Work Graph
+- **BigQuery** — Query data directly from your AI conversation
+- **Slack** — Send updates to channels
+- **Google Calendar** — See your schedule alongside your work
+
+### Meeting prep on autopilot
+
+AI reads your calendar, pulls context from your bets, and prepares you for every meeting:
+
+```
+You: "What do I need to know for my 2pm with Finance?"
+AI:  Here's the context:
+     - They'll likely ask about the subledger migration (you're blocked on schema approval)
+     - Last meeting you committed to a timeline — you're 3 days behind
+     - Open question: cost allocation for Q3 still unresolved
+     Here's a suggested agenda...
+```
+
+### Your tasks, managed by AI
+
+No more stale task lists. AI tracks your commitments across meetings, docs, and Slack — and keeps you honest:
+
+```
+You: "What should I focus on today?"
+AI:  Based on your calendar and open commitments:
+     1. Respond to Maria's design feedback (promised yesterday)
+     2. Update hypothesis.md before 3pm strategy review
+     3. You said you'd share the BigQuery results with Accounting — still pending
+```
+
+### The methodology
+
+PM OS encodes a complete PM operating system:
+
+- **Bets over backlogs** — Every initiative is a testable hypothesis with kill signals
+- **Learning velocity over polish** — Ship understanding, not just features
+- **Explicit tradeoffs** — Make capacity decisions visible
+- **Narrative coherence** — AI detects contradictions across your docs
+
+---
+
+## Demo
+
+<!--
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="Dashboard" width="800" />
+</p>
+
+<p align="center">
+  <em>Your bets, tasks, and calendar in one view</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/reports.png" alt="Jira Reports" width="800" />
+</p>
+
+<p align="center">
+  <em>Generate and send status updates to Jira with one click</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/terminal.png" alt="AI Terminal" width="800" />
+</p>
+
+<p align="center">
+  <em>Claude Code running inside PM OS — query data, update docs, manage bets</em>
+</p>
+-->
 
 ```bash
-# Install Homebrew (if you don't have it)
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+# AI reads all your active bets
+> What's the status of my bets?
 
-# Install Node.js
-brew install node
+# AI generates and posts Jira updates
+> /report
+
+# AI creates linked work items across Groove and Jira
+> /link-groove --new "Saved Searches Platform"
+
+# AI queries your data warehouse
+> How many adjustments did we process last month?
 ```
 
-**Alternative - Download installer:**
+---
 
-1. Go to https://nodejs.org/
-2. Download the **LTS** version (recommended)
-3. Open the downloaded file and follow the installer
-
-**Verify installation:**
+## Quick Start
 
 ```bash
-node --version   # Should show v18 or higher
-npm --version    # Should show 9 or higher
+git clone https://github.com/jamals/pm-os.git
+cd pm-os
+npm install
+npm run dev
 ```
 
-### 2. Clone the repository
+Open http://localhost:5847
+
+### Configure your integrations
+
+Copy `.env.local.example` to `.env.local` and add your credentials:
 
 ```bash
-cd ~/workspace  # or wherever you want to store projects
-git clone <repository-url>
-cd workspace
-```
+# Jira (get token at https://id.atlassian.com/manage-profile/security/api-tokens)
+JIRA_EMAIL=you@company.com
+JIRA_API_TOKEN=your_token
 
-## Setup
-
-### Environment Variables
-
-Copy `.env.local.example` to `.env.local` and configure the required credentials.
-
-#### Jira API Credentials
-
-1. Go to https://id.atlassian.com/manage-profile/security/api-tokens
-2. Click "Create API token"
-3. Give it a label (e.g., "PM Workspace")
-4. Copy the token and add it to `.env.local` along with your Jira email:
-
-```
-JIRA_EMAIL=your_email@spotify.com
-JIRA_API_TOKEN=your_token_here
-```
-
-#### Google OAuth (for Calendar integration)
-
-1. Go to https://console.cloud.google.com/apis/credentials
-2. Create OAuth 2.0 credentials
-3. Add the client ID and secret to `.env.local`:
-
-```
+# Google Calendar OAuth
 GOOGLE_CLIENT_ID=your_client_id
 GOOGLE_CLIENT_SECRET=your_client_secret
 ```
 
-## Running
+### Teach AI your methodology
 
-Open Terminal and navigate to the `ui` folder:
+The magic is in `CLAUDE.md` — a prompt file that teaches AI how you think about product management. Customize it for your team's methodology, terminology, and workflows.
 
-```bash
-cd /path/to/workspace/ui
-```
+---
 
-Install dependencies (only needed first time, or after pulling updates):
+## Why Markdown?
 
-```bash
-npm install
-```
+| Traditional Tools | PM OS |
+|-------------------|-------|
+| Data locked in proprietary formats | Plain text AI can read/write |
+| Context requires API calls | Just read the file |
+| Version history in their cloud | Git history you control |
+| AI integration = copy/paste | AI integration = native |
 
-Start the development server:
+---
 
-```bash
-npm run dev
-```
+## Built for Claude Code
 
-You should see output like:
-```
-PM Workspace API running at http://localhost:3001
-Terminal WebSocket available at ws://localhost:3001/terminal
+PM OS is designed to work with [Claude Code](https://claude.ai/code), Anthropic's AI coding assistant. But the architecture works with any AI that can read files and run commands.
 
-  VITE v7.x.x  ready in XXX ms
+The key insight: **AI assistants are better when they can read your actual artifacts**, not summarized context you paste into a chat window.
 
-  ➜  Local:   http://localhost:5847/
-```
+---
 
-Open http://localhost:5847 in your browser.
+## Who's This For?
 
-To stop the server, press `Ctrl + C` in the Terminal.
+- PMs who already use AI and want a better workflow
+- Teams adopting AI-first practices
+- Anyone tired of context-switching between tools
+- Orgs using Jira/Groove who want seamless AI integration
 
-## Troubleshooting
+---
 
-### "command not found: node" or "command not found: npm"
+## Status
 
-Node.js is not installed or not in your PATH. Follow the installation steps above.
+PM OS is in active development. It's being used in production at Spotify for managing product bets in Financial Engineering.
 
-### "EACCES permission denied"
+**What's working:**
+- Bet management with structured markdown
+- Jira integration (read/write)
+- Groove integration (create Initiatives, DoDs, Epics)
+- BigQuery queries from AI conversation
+- Status reporting to Jira
+- Slack and Calendar integrations
 
-Don't use `sudo` with npm. Instead, fix npm permissions:
-```bash
-sudo chown -R $(whoami) ~/.npm
-```
+**What's coming:**
+- Easier self-hosting without Spotify-specific deps
+- More AI skills
+- Team collaboration features
 
-### Port already in use
+---
 
-Another process is using port 3001 or 5847. Kill it:
-```bash
-lsof -i :3001 | grep LISTEN | awk '{print $2}' | xargs kill
-lsof -i :5847 | grep LISTEN | awk '{print $2}' | xargs kill
-```
+## License
 
-### Calendar not loading
+MIT
 
-1. Check that `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set in `.env.local`
-2. Verify the redirect URI in Google Cloud Console matches: `http://localhost:3001/api/auth/google/callback`
-3. Make sure Google Calendar API is enabled in your Google Cloud project
+---
 
+<p align="center">
+  <b>Stop copy-pasting. Start collaborating with AI.</b>
+</p>
