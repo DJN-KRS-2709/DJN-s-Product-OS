@@ -13,6 +13,9 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const reconnectTimeoutRef = useRef(null)
   const isConnectedRef = useRef(false)
   const hasReceivedDataRef = useRef(false)
+  const pendingPromptRef = useRef(initialPrompt)
+  const outputBufferRef = useRef('')
+  const promptTimeoutRef = useRef(null)
   const [isLoading, setIsLoading] = useState(true)
 
   // Initialize terminal and WebSocket once on mount
@@ -100,13 +103,17 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
           setTimeout(() => {
             ws.send(JSON.stringify({ type: 'input', data: startupCommand + '\n' }))
 
-            // If there's an initial prompt to send to Claude, send it after Claude starts
-            if (initialPrompt && !promptSentRef.current) {
-              promptSentRef.current = true
-              // Wait for Claude to start up (it takes a moment to initialize)
-              setTimeout(() => {
-                ws.send(JSON.stringify({ type: 'input', data: initialPrompt + '\n' }))
-              }, 2000)
+            // Set a fallback timeout to send the prompt if detection doesn't work
+            if (pendingPromptRef.current && !promptSentRef.current) {
+              promptTimeoutRef.current = setTimeout(() => {
+                if (pendingPromptRef.current && !promptSentRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+                  promptSentRef.current = true
+                  const prompt = pendingPromptRef.current
+                  pendingPromptRef.current = null
+                  // Send prompt with double newline to ensure submission
+                  wsRef.current.send(JSON.stringify({ type: 'input', data: prompt + '\n\n' }))
+                }
+              }, 3000) // Fallback after 3 seconds if detection patterns don't match
             }
           }, 500)
         }
@@ -115,6 +122,46 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
       ws.onmessage = (event) => {
         if (terminalRef.current) {
           terminalRef.current.write(event.data)
+        }
+
+        // Check if Claude is ready and we have a pending prompt
+        if (pendingPromptRef.current && !promptSentRef.current) {
+          // Accumulate output to detect Claude's ready state
+          outputBufferRef.current += event.data
+          // Keep buffer from growing too large
+          if (outputBufferRef.current.length > 5000) {
+            outputBufferRef.current = outputBufferRef.current.slice(-2000)
+          }
+
+          // Claude Code shows various patterns when ready for input
+          // Check for common Claude CLI ready indicators
+          const buffer = outputBufferRef.current
+          const recentBuffer = buffer.slice(-100)
+          const isClaudeReady = buffer.includes('Tips for getting started') ||
+                               buffer.includes('What would you like to do?') ||
+                               buffer.includes('How can I help') ||
+                               />\s*$/.test(recentBuffer) ||
+                               /╭─/.test(recentBuffer) ||
+                               /\$\s*$/.test(recentBuffer) ||
+                               /❯\s*$/.test(recentBuffer)
+
+          if (isClaudeReady) {
+            promptSentRef.current = true
+            const prompt = pendingPromptRef.current
+            pendingPromptRef.current = null
+            // Cancel the fallback timeout since we detected readiness
+            if (promptTimeoutRef.current) {
+              clearTimeout(promptTimeoutRef.current)
+              promptTimeoutRef.current = null
+            }
+            // Small delay to ensure Claude is fully ready
+            setTimeout(() => {
+              if (wsRef.current?.readyState === WebSocket.OPEN) {
+                // Send prompt with double newline to ensure submission
+                wsRef.current.send(JSON.stringify({ type: 'input', data: prompt + '\n\n' }))
+              }
+            }, 300)
+          }
         }
       }
 
@@ -146,6 +193,9 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
     return () => {
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current)
+      }
+      if (promptTimeoutRef.current) {
+        clearTimeout(promptTimeoutRef.current)
       }
       if (wsRef.current) {
         wsRef.current.close()
