@@ -1,5 +1,5 @@
 {
   "name": "groove-linking",
-  "version": "1.0.0",
-  "description": "Create Groove Initiatives and DoDs from Jira FTI tickets"
+  "version": "2.0.0",
+  "description": "Create Groove DoD + Epic from FTI tickets, or create new Initiatives with auto-sync to Jira"
 }
