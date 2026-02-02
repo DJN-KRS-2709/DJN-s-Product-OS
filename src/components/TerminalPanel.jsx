@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { X, Plus, Terminal as TerminalIcon } from 'lucide-react'
+import { X, Plus, Terminal as TerminalIcon, Maximize2, Minimize2 } from 'lucide-react'
 import Terminal from './Terminal'
 
 let terminalIdCounter = 1
@@ -17,8 +17,27 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
     const saved = localStorage.getItem('terminal-panel-width')
     return saved ? parseInt(saved, 10) : DEFAULT_WIDTH
   })
+  const [isMaximized, setIsMaximized] = useState(false)
   const isResizing = useRef(false)
   const panelRef = useRef(null)
+
+  const toggleMaximize = useCallback(() => {
+    setIsMaximized(prev => !prev)
+  }, [])
+
+  // Escape to exit maximized mode
+  useEffect(() => {
+    if (!isMaximized) return
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsMaximized(false)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isMaximized])
 
   useEffect(() => {
     const handleMouseMove = (e) => {
@@ -113,10 +132,10 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
   return (
     <div
       ref={panelRef}
-      className={`terminal-panel ${isOpen ? 'open' : 'closed'}`}
-      style={{ width: `${width}px` }}
+      className={`terminal-panel ${isOpen ? 'open' : 'closed'}${isMaximized ? ' maximized' : ''}`}
+      style={isMaximized ? undefined : { width: `${width}px` }}
     >
-      <div className="terminal-resize-handle" onMouseDown={startResize} />
+      {!isMaximized && <div className="terminal-resize-handle" onMouseDown={startResize} />}
       <div className="terminal-panel-header">
         <div className="terminal-tabs">
           {terminals.map(term => (
@@ -144,9 +163,14 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
             <Plus size={14} />
           </button>
         </div>
-        <button className="terminal-close-btn" onClick={onClose} title="Close panel (Ctrl+`)">
-          <X size={16} />
-        </button>
+        <div className="terminal-header-actions">
+          <button className="terminal-maximize-btn" onClick={toggleMaximize} title={isMaximized ? "Restore (Esc)" : "Maximize"}>
+            {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
+          <button className="terminal-close-btn" onClick={onClose} title="Close panel (Ctrl+`)">
+            <X size={16} />
+          </button>
+        </div>
       </div>
       <div className="terminal-panel-body">
         {terminals.map((term) => (
