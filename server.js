@@ -18,9 +18,11 @@ const { exec } = require('child_process');
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Workspace configuration: clone from WORKSPACE_REPO to workspace-data/
+// Workspace configuration: use WORKSPACE_ROOT directly, or clone from WORKSPACE_REPO
 const WORKSPACE_REPO = process.env.WORKSPACE_REPO;
-const WORKSPACE_ROOT = path.join(__dirname, 'workspace-data');
+const WORKSPACE_ROOT = WORKSPACE_REPO
+  ? path.join(__dirname, 'workspace-data')
+  : process.env.WORKSPACE_ROOT;
 
 // Auto-commit and push workspace changes (debounced)
 let commitTimeout = null;
@@ -61,7 +63,12 @@ function getSecretManagerClient() {
 // Sync workspace repo on startup (clone if missing, pull if exists)
 async function syncWorkspaceRepo() {
   if (!WORKSPACE_REPO) {
-    throw new Error('WORKSPACE_REPO environment variable is required');
+    // Using WORKSPACE_ROOT directly, no sync needed
+    if (!process.env.WORKSPACE_ROOT) {
+      throw new Error('Either WORKSPACE_REPO or WORKSPACE_ROOT must be set');
+    }
+    console.log(`Using workspace: ${WORKSPACE_ROOT}`);
+    return;
   }
 
   const { execSync } = require('child_process');
