@@ -77,8 +77,8 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
     return bets.filter(bet => bet.domain === domain && bet.goalId === goalId)
   }
 
-  const getProductsForGoal = (goalId) => {
-    return products.filter(p => p.goalId === goalId && !p.isBuiltIn)
+  const getProductsForGoal = (domain, goalId) => {
+    return products.filter(p => p.goalId === goalId && p.goalDomain === domain && !p.isBuiltIn)
   }
 
   const getUnlinkedBets = (domain) => {
@@ -244,7 +244,7 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
                   <div className="goals-domain-goals">
                     {activeGoals.map(goal => {
                       const linkedBets = getBetsForGoal(domain.name, goal.id)
-                      const linkedProducts = getProductsForGoal(goal.id)
+                      const linkedProducts = getProductsForGoal(domain.name, goal.id)
                       const unlinkedBets = getUnlinkedBets(domain.name)
                       const unlinkedProducts = getUnlinkedProducts()
                       const isLinkingBets = linkingGoal?.domain === domain.name && linkingGoal?.goalId === goal.id && linkingGoal?.type === 'bets'

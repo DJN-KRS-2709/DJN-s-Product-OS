@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { BarChart3, RefreshCw, AlertCircle, Loader2, CheckCircle, XCircle, Clock, Filter, FileCode, Plus, Trash2, Package, X, Database, Settings, Play, Table, TrendingUp, Pencil, Check, Target, AlertTriangle } from 'lucide-react'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import NotebookViewer from './NotebookViewer'
@@ -279,10 +279,10 @@ function CreateProductModal({ onClose, onCreate, goals = [] }) {
     e.preventDefault()
     if (name.trim()) {
       const product = { name: name.trim(), description: description.trim() }
-      if (goalId) {
-        const goal = goals.find(g => g.id === goalId)
-        product.goalId = goalId
-        product.goalDomain = goal?.domain
+      if (goalId && goalId.includes(':')) {
+        const [domain, id] = goalId.split(':')
+        product.goalId = id
+        product.goalDomain = domain
       }
       onCreate(product)
     }
@@ -332,7 +332,7 @@ function CreateProductModal({ onClose, onCreate, goals = [] }) {
                 >
                   <option value="">No goal linked</option>
                   {activeGoals.map(goal => (
-                    <option key={`${goal.domain}-${goal.id}`} value={goal.id}>
+                    <option key={`${goal.domain}:${goal.id}`} value={`${goal.domain}:${goal.id}`}>
                       {goal.domain}: {goal.title}
                     </option>
                   ))}
@@ -449,19 +449,26 @@ function ProductDashboard({ product, onAddSource, onUpdateSource, onDeleteSource
           <div className="product-goal-selector">
             <Target size={14} />
             <select
-              value={product?.goalId || ''}
+              value={product?.goalDomain && product?.goalId ? `${product.goalDomain}:${product.goalId}` : ''}
               onChange={(e) => {
-                const newGoalId = e.target.value || null
-                const goal = goals.find(g => g.id === newGoalId)
-                onUpdateProduct({
-                  goalId: newGoalId,
-                  goalDomain: goal?.domain || null
-                })
+                const value = e.target.value
+                if (value && value.includes(':')) {
+                  const [domain, id] = value.split(':')
+                  onUpdateProduct({
+                    goalId: id,
+                    goalDomain: domain
+                  })
+                } else {
+                  onUpdateProduct({
+                    goalId: null,
+                    goalDomain: null
+                  })
+                }
               }}
             >
               <option value="">No goal linked</option>
               {activeGoals.map(goal => (
-                <option key={`${goal.domain}-${goal.id}`} value={goal.id}>
+                <option key={`${goal.domain}:${goal.id}`} value={`${goal.domain}:${goal.id}`}>
                   {goal.domain}: {goal.title}
                 </option>
               ))}
@@ -497,6 +504,7 @@ function ProductDashboard({ product, onAddSource, onUpdateSource, onDeleteSource
                 source={source}
                 onEdit={() => setEditingSource(source)}
                 onDelete={() => setDeleteConfirm(source.id)}
+                onUpdateHeight={(height, width) => onUpdateSource(source.id, { config: { ...source.config, cardHeight: height, cardWidth: width } })}
               />
             ))}
           </div>
@@ -571,7 +579,7 @@ const SOURCE_TYPES = [
 
 const CHART_COLORS = ['#1db954', '#1ed760', '#169c46', '#0d5c2e', '#b3b3b3', '#535353']
 
-function SourceCard({ source, onEdit, onDelete }) {
+function SourceCard({ source, onEdit, onDelete, onUpdateHeight }) {
   const typeInfo = SOURCE_TYPES.find(t => t.id === source.type) || SOURCE_TYPES[0]
   const Icon = typeInfo.icon
   const isLightdash = source.type === 'lightdash'
@@ -581,9 +589,91 @@ function SourceCard({ source, onEdit, onDelete }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [results, setResults] = useState(null)
+  const [cachedAt, setCachedAt] = useState(null)
   const [viewMode, setViewMode] = useState('table') // 'table' | 'bar' | 'line' | 'pie'
   const [xColumn, setXColumn] = useState(null)
   const [yColumn, setYColumn] = useState(null)
+  const [isResizing, setIsResizing] = useState(false)
+  const [cardHeight, setCardHeight] = useState(source.config?.cardHeight || null)
+  const [cardWidth, setCardWidth] = useState(source.config?.cardWidth || null)
+  const cardRef = useRef(null)
+
+  // Load cached results on mount
+  useEffect(() => {
+    const loadCache = async () => {
+      try {
+        const response = await fetch(`/api/metrics/cache/${source.id}`)
+        const cached = await response.json()
+        if (cached && cached.rows) {
+          setResults(cached)
+          setCachedAt(cached.cachedAt)
+          // Auto-select columns for chart
+          if (cached.columns && cached.columns.length >= 2) {
+            const stringCol = cached.columns.find(c => cached.columnTypes?.[c] === 'string' || cached.columnTypes?.[c] === 'date')
+            const numberCol = cached.columns.find(c => cached.columnTypes?.[c] === 'number')
+            setXColumn(stringCol || cached.columns[0])
+            setYColumn(numberCol || cached.columns[1])
+          }
+        }
+      } catch (e) {
+        // No cache, that's fine
+      }
+    }
+    if (source.id && (isBigQuery || isPython)) {
+      loadCache()
+    }
+  }, [source.id, isBigQuery, isPython])
+
+  // Save results to cache
+  const saveToCache = useCallback(async (data) => {
+    try {
+      const response = await fetch(`/api/metrics/cache/${source.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      })
+      const result = await response.json()
+      if (result.cachedAt) {
+        setCachedAt(result.cachedAt)
+      }
+    } catch (e) {
+      console.error('Failed to cache results:', e)
+    }
+  }, [source.id])
+
+  // Handle vertical resize
+  const handleResizeStart = useCallback((e, direction = 'vertical') => {
+    e.preventDefault()
+    setIsResizing(true)
+    const startX = e.clientX
+    const startY = e.clientY
+    const startWidth = cardRef.current?.offsetWidth || 400
+    const startHeight = cardRef.current?.offsetHeight || 300
+
+    const handleMouseMove = (e) => {
+      if (direction === 'vertical' || direction === 'both') {
+        const newHeight = Math.max(200, startHeight + (e.clientY - startY))
+        setCardHeight(newHeight)
+      }
+      if (direction === 'horizontal' || direction === 'both') {
+        const newWidth = Math.max(300, startWidth + (e.clientX - startX))
+        setCardWidth(newWidth)
+      }
+    }
+
+    const handleMouseUp = () => {
+      setIsResizing(false)
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+      // Save the new dimensions
+      if (onUpdateHeight && cardRef.current) {
+        onUpdateHeight(cardRef.current.offsetHeight, cardRef.current.offsetWidth)
+      }
+    }
+
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+  }, [onUpdateHeight])
 
   // Convert Lightdash URL to embed URL if needed
   const getEmbedUrl = (url) => {
@@ -616,6 +706,7 @@ function SourceCard({ source, onEdit, onDelete }) {
       }
 
       setResults(data)
+      saveToCache(data)
 
       // Auto-select columns for chart
       if (data.columns.length >= 2) {
@@ -653,6 +744,7 @@ function SourceCard({ source, onEdit, onDelete }) {
       }
 
       setResults(data)
+      saveToCache(data)
 
       // Auto-select columns for chart
       if (data.columns && data.columns.length >= 2) {
@@ -753,8 +845,16 @@ function SourceCard({ source, onEdit, onDelete }) {
     )
   }
 
+  const cardStyle = {}
+  if (cardHeight) cardStyle.height = cardHeight
+  if (cardWidth) cardStyle.width = cardWidth
+
   return (
-    <div className={`source-card ${isLightdash || (isBigQuery && results) ? 'source-card-embed' : ''}`}>
+    <div
+      ref={cardRef}
+      className={`source-card ${isLightdash || (isBigQuery && results) || (isPython && results) ? 'source-card-embed' : ''} ${isResizing ? 'resizing' : ''}`}
+      style={Object.keys(cardStyle).length > 0 ? cardStyle : undefined}
+    >
       <div className="source-card-header">
         <div className="source-card-icon">
           <Icon size={20} />
@@ -821,6 +921,11 @@ function SourceCard({ source, onEdit, onDelete }) {
               <div className="results-toolbar">
                 <div className="results-info">
                   {results.totalRows} rows{results.truncated ? ' (truncated)' : ''}
+                  {cachedAt && (
+                    <span className="cached-time" title={`Cached at ${new Date(cachedAt).toLocaleString()}`}>
+                      · {formatRelativeTime(cachedAt)}
+                    </span>
+                  )}
                 </div>
                 <div className="view-toggle">
                   <button className={viewMode === 'table' ? 'active' : ''} onClick={() => setViewMode('table')} title="Table">
@@ -879,6 +984,21 @@ function SourceCard({ source, onEdit, onDelete }) {
           <p className="text-muted">Unknown source type</p>
         </div>
       )}
+      <div
+        className="resize-handle resize-handle-bottom"
+        onMouseDown={(e) => handleResizeStart(e, 'vertical')}
+        title="Drag to resize height"
+      />
+      <div
+        className="resize-handle resize-handle-right"
+        onMouseDown={(e) => handleResizeStart(e, 'horizontal')}
+        title="Drag to resize width"
+      />
+      <div
+        className="resize-handle resize-handle-corner"
+        onMouseDown={(e) => handleResizeStart(e, 'both')}
+        title="Drag to resize"
+      />
     </div>
   )
 }
@@ -1400,6 +1520,22 @@ function formatDate(dateStr) {
   return dateStr.substring(0, 16).replace('T', ' ')
 }
 
+function formatRelativeTime(dateStr) {
+  if (!dateStr) return ''
+  const date = new Date(dateStr)
+  const now = new Date()
+  const diffMs = now - date
+  const diffMins = Math.floor(diffMs / 60000)
+  const diffHours = Math.floor(diffMs / 3600000)
+  const diffDays = Math.floor(diffMs / 86400000)
+
+  if (diffMins < 1) return 'just now'
+  if (diffMins < 60) return `${diffMins}m ago`
+  if (diffHours < 24) return `${diffHours}h ago`
+  if (diffDays < 7) return `${diffDays}d ago`
+  return date.toLocaleDateString()
+}
+
 // Styles for the new multi-product layout
 const styles = `
 .metrics-page-container {
@@ -1511,7 +1647,7 @@ const styles = `
 
 .metrics-main {
   flex: 1;
-  overflow-y: auto;
+  overflow: auto;
 }
 
 .metrics-empty-state {
@@ -1702,6 +1838,7 @@ const styles = `
 /* Source configuration styles */
 .metrics-sources {
   padding: 24px;
+  overflow-x: auto;
 }
 
 .metrics-sources h2 {
@@ -1712,9 +1849,23 @@ const styles = `
 }
 
 .source-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 16px;
+  align-items: flex-start;
+}
+
+.source-card:not([style*="width"]) {
+  width: 100%;
+  max-width: 400px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .source-card {
+    width: 100% !important;
+    max-width: none !important;
+  }
 }
 
 .source-card {
@@ -1722,6 +1873,97 @@ const styles = `
   border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 16px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 200px;
+  overflow: hidden;
+}
+
+.source-card.resizing {
+  user-select: none;
+}
+
+.resize-handle {
+  position: absolute;
+  background: transparent;
+  transition: background 0.15s;
+  z-index: 10;
+}
+
+.resize-handle-bottom {
+  bottom: 0;
+  left: 0;
+  right: 12px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.resize-handle-right {
+  top: 0;
+  right: 0;
+  bottom: 12px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.resize-handle-corner {
+  bottom: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+}
+
+.resize-handle:hover,
+.source-card.resizing .resize-handle {
+  background: var(--accent-color);
+  opacity: 0.3;
+}
+
+.resize-handle-bottom::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 32px;
+  height: 3px;
+  background: var(--text-tertiary);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.resize-handle-right::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 32px;
+  background: var(--text-tertiary);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.resize-handle-corner::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--text-tertiary);
+  border-bottom: 2px solid var(--text-tertiary);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.source-card:hover .resize-handle::after {
+  opacity: 1;
 }
 
 .source-card-embed {
@@ -2026,6 +2268,11 @@ const styles = `
 .source-results {
   border-top: 1px solid var(--border-color);
   background: var(--bg-primary);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .results-toolbar {
@@ -2040,6 +2287,11 @@ const styles = `
 .results-info {
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+.cached-time {
+  color: var(--text-tertiary);
+  margin-left: 4px;
 }
 
 .view-toggle {
@@ -2089,7 +2341,9 @@ const styles = `
 
 .results-content {
   padding: 16px;
-  min-height: 200px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .results-table-container {
