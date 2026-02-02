@@ -13,10 +13,36 @@ const { WebClient } = require('@slack/web-api');
 const { SecretManagerServiceClient } = require('@google-cloud/secret-manager');
 const { BigQuery } = require('@google-cloud/bigquery');
 const chokidar = require('chokidar');
+const { exec } = require('child_process');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const WORKSPACE_ROOT = process.env.WORKSPACE_ROOT || path.join(__dirname, '..');
+
+// Workspace configuration: clone from repo or use local path
+const WORKSPACE_REPO = process.env.WORKSPACE_REPO;
+const WORKSPACE_ROOT = WORKSPACE_REPO
+  ? path.join(__dirname, 'workspace-data')
+  : (process.env.WORKSPACE_ROOT || path.join(__dirname, '..'));
+
+// Auto-commit and push workspace changes (debounced)
+let commitTimeout = null;
+function scheduleCommitAndPush() {
+  if (!WORKSPACE_REPO) return; // Only auto-commit when using repo mode
+
+  if (commitTimeout) clearTimeout(commitTimeout);
+  commitTimeout = setTimeout(async () => {
+    try {
+      const { execSync } = require('child_process');
+      execSync('git add -A && git diff --cached --quiet || git commit -m "Auto-save changes" && git push', {
+        cwd: WORKSPACE_ROOT,
+        stdio: 'pipe'
+      });
+      console.log('Workspace changes committed and pushed');
+    } catch (e) {
+      console.error('Failed to commit/push workspace changes:', e.message);
+    }
+  }, 5000); // 5 second debounce
+}
 
 // Secret Manager configuration (shared across features)
 const GCP_PROJECT = process.env.GCP_PROJECT || 'fine-pm-em-staff';
@@ -32,6 +58,33 @@ function getSecretManagerClient() {
     }
   }
   return secretManagerClient;
+}
+
+// Sync workspace repo on startup (clone if missing, pull if exists)
+async function syncWorkspaceRepo() {
+  if (!WORKSPACE_REPO) {
+    console.log(`Using local workspace: ${WORKSPACE_ROOT}`);
+    return;
+  }
+
+  const { execSync } = require('child_process');
+  const workspaceDir = path.join(__dirname, 'workspace-data');
+
+  try {
+    await fs.access(path.join(workspaceDir, '.git'));
+    // Repo exists, pull latest
+    console.log('Pulling latest workspace data...');
+    execSync('git pull', { cwd: workspaceDir, stdio: 'inherit' });
+  } catch {
+    // Repo doesn't exist, clone it
+    console.log(`Cloning workspace repo: ${WORKSPACE_REPO}`);
+    execSync(`git clone ${WORKSPACE_REPO} workspace-data`, {
+      cwd: __dirname,
+      stdio: 'inherit'
+    });
+  }
+
+  console.log(`Workspace synced: ${workspaceDir}`);
 }
 
 // File helpers - local filesystem only
@@ -383,6 +436,59 @@ watcher.on('ready', () => {
   console.log(`Watching for file changes in: ${WORKSPACE_ROOT}`);
 });
 
+// Git sync - pull changes from remote every 30 seconds
+const GIT_SYNC_INTERVAL = 30000; // 30 seconds
+let lastGitPull = Date.now();
+
+function gitPullWorkspace() {
+  exec('git pull --ff-only', { cwd: WORKSPACE_ROOT }, (error, stdout, stderr) => {
+    if (error) {
+      // Only log if it's not a common non-error (like "Already up to date")
+      if (!stderr.includes('Already up to date') && !stdout.includes('Already up to date')) {
+        console.log('Git pull error:', error.message);
+      }
+      return;
+    }
+
+    const output = stdout.trim();
+    if (output && !output.includes('Already up to date')) {
+      console.log('Git pull:', output);
+      // Broadcast refresh to all clients when new changes are pulled
+      broadcast('refresh', { source: 'git-sync', timestamp: Date.now() });
+    }
+    lastGitPull = Date.now();
+  });
+}
+
+// Start git sync interval
+setInterval(gitPullWorkspace, GIT_SYNC_INTERVAL);
+console.log(`Git sync enabled: pulling workspace changes every ${GIT_SYNC_INTERVAL / 1000}s`);
+
+// Manual git pull endpoint
+app.post('/api/git/pull', async (req, res) => {
+  exec('git pull --ff-only', { cwd: WORKSPACE_ROOT }, (error, stdout, stderr) => {
+    if (error) {
+      return res.status(500).json({ error: error.message, stderr });
+    }
+    res.json({ success: true, output: stdout.trim() });
+  });
+});
+
+// Git status endpoint
+app.get('/api/git/status', async (req, res) => {
+  exec('git status --porcelain', { cwd: WORKSPACE_ROOT }, (error, stdout, stderr) => {
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+    const hasChanges = stdout.trim().length > 0;
+    res.json({
+      hasChanges,
+      files: stdout.trim().split('\n').filter(Boolean),
+      lastPull: lastGitPull
+    });
+  });
+});
+
 // Refresh endpoint - triggers UI refresh
 app.post('/api/refresh', async (req, res) => {
   try {
@@ -499,6 +605,7 @@ app.post('/api/file', async (req, res) => {
   try {
     const filePath = path.join(WORKSPACE_ROOT, req.body.path);
     await fs.writeFile(filePath, req.body.content, 'utf-8');
+    scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -520,6 +627,7 @@ app.post('/api/tasks', async (req, res) => {
   try {
     const tasksPath = path.join(WORKSPACE_ROOT, 'tasks.md');
     await fs.writeFile(tasksPath, req.body.content, 'utf-8');
+    scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -627,6 +735,7 @@ app.post('/api/bets/priorities', async (req, res) => {
       }
     }
 
+    scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -658,6 +767,7 @@ app.post('/api/bets/goal', async (req, res) => {
     const updated = matter.stringify(parsed.content, parsed.data);
     await fs.writeFile(statusPath, updated, 'utf-8');
 
+    scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -769,6 +879,7 @@ app.post('/api/domains/:domain/goals', async (req, res) => {
     const fileContent = matter.stringify(content || '', frontmatter);
 
     await fs.writeFile(goalsPath, fileContent, 'utf-8');
+    scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -3031,9 +3142,9 @@ wss.on('connection', async (ws) => {
     env: {
       ...process.env,
       TERM: 'xterm-256color',
-      HOME: process.env.HOME || '/root',
+      HOME: process.env.HOME || '/home/pm-os',
       // Set Google Application Default Credentials for Vertex AI
-      GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS || '/root/.config/gcloud/application_default_credentials.json',
+      GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS || '/home/pm-os/.config/gcloud/application_default_credentials.json',
       // Set ANTHROPIC_API_KEY if available for Claude CLI
       ...(process.env.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY } : {})
     }
@@ -3112,6 +3223,9 @@ if (process.env.NODE_ENV === 'production') {
 
 // Initialize secrets and start server
 async function startServer() {
+  // Sync workspace repo first (clone or pull)
+  await syncWorkspaceRepo();
+
   console.log('Loading secrets from Secret Manager...');
 
   // Load all secrets in parallel

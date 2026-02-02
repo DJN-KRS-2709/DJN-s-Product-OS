@@ -40,21 +40,24 @@ PM OS is a React + Express application for managing product bets and team coordi
 
 ### Workspace Data Repository
 
-The app's content (domains, bets, goals, tasks, etc.) is stored in a **separate git repository** configured via `WORKSPACE_ROOT` in `.env.local`.
+The app's content (domains, bets, goals, tasks, etc.) is stored in a **separate git repository**.
 
-- **Local development**: `WORKSPACE_ROOT=/Users/jamals/workspace`
-- This is a separate repo from the app code
+**Configuration options** (in `.env.local`):
 
-**Important**: Whenever changes are made to files in `WORKSPACE_ROOT` (e.g., creating/editing goals, linking bets, updating tasks), you must commit and push those changes:
+1. **Auto-sync mode** (recommended for production):
+   ```bash
+   WORKSPACE_REPO=ghe.spotify.net:jamals/pm-workspace.git
+   ```
+   - On startup, the server clones the repo to `workspace-data/` (or pulls if already present)
+   - Content changes are automatically committed and pushed (5-second debounce)
+   - No manual git operations required
 
-```bash
-cd $WORKSPACE_ROOT
-git add -A
-git commit -m "Description of changes"
-git push
-```
-
-Always check for uncommitted changes in the workspace after making content modifications.
+2. **Local path mode** (for development):
+   ```bash
+   WORKSPACE_ROOT=/Users/jamals/workspace
+   ```
+   - Uses a local directory directly
+   - Manual commits required after content changes
 
 ### Backend API Patterns
 - All endpoints under `/api/`
