@@ -1,0 +1,11 @@
+# Snow configuration for pm-os landing page
+# Deploy with: snow deploy
+
+name: pm-os
+team: fine
+
+# The landing page is a static site
+static: true
+
+# All files in this directory
+root: .

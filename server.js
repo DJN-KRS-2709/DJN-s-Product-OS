@@ -1,4 +1,14 @@
-require('dotenv').config({ path: '.env.local' });
+// Load .env.local from the same directory as server.js, not cwd
+require('dotenv').config({ path: require('path').join(__dirname, '.env.local') });
+
+// Debug logging at startup
+console.log('=== Server Startup Debug ===');
+console.log('__dirname:', __dirname);
+console.log('process.cwd():', process.cwd());
+console.log('NODE_ENV:', process.env.NODE_ENV);
+console.log('ELECTRON_MODE:', process.env.ELECTRON_MODE);
+console.log('WORKSPACE_ROOT env:', process.env.WORKSPACE_ROOT);
+console.log('============================');
 
 const express = require('express');
 const cors = require('cors');
@@ -362,10 +372,13 @@ async function getAuthenticatedClient(username) {
   return oauth2Client;
 }
 
+// Electron mode detection
+const isElectron = process.env.ELECTRON_MODE === 'true';
+
 // CORS configuration - restrict to known origins
 const corsOptions = {
   origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl)
+    // Allow requests with no origin (like mobile apps, curl, or Electron)
     if (!origin) return callback(null, true);
 
     const allowedOrigins = [
@@ -373,6 +386,11 @@ const corsOptions = {
       'http://localhost:5847',  // Local dev
       'http://localhost:3001',  // Local backend
     ];
+
+    // Allow Electron file:// protocol and app:// protocol
+    if (origin.startsWith('file://') || origin.startsWith('app://')) {
+      return callback(null, true);
+    }
 
     // Also allow any *.spotify.net subdomain
     if (origin.endsWith('.spotify.net')) {
@@ -395,8 +413,8 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 
-// SSE clients for live updates
-let clients = [];
+// SSE clients for live updates (using Set for O(1) add/delete)
+const clients = new Set();
 
 app.get('/api/events', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
@@ -404,21 +422,40 @@ app.get('/api/events', (req, res) => {
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders();
 
-  clients.push(res);
+  clients.add(res);
   req.on('close', () => {
-    clients = clients.filter(client => client !== res);
+    clients.delete(res);
   });
 });
 
 function broadcast(event, data) {
-  clients.forEach(client => {
-    client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  });
+  const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const client of clients) {
+    client.write(message);
+  }
 }
 
-// File watcher for live updates
+// Structure cache for /api/structure endpoint
+let structureCache = null;
+let structureCacheTime = 0;
+const STRUCTURE_CACHE_TTL = 5000; // 5 second TTL
+
+function invalidateStructureCache() {
+  structureCache = null;
+  structureCacheTime = 0;
+}
+
+// File watcher for live updates - watch specific directories only
 let fileChangeTimeout = null;
-const watcher = chokidar.watch(WORKSPACE_ROOT, {
+const watchPaths = [
+  path.join(WORKSPACE_ROOT, 'domains'),
+  path.join(WORKSPACE_ROOT, '00_strategy'),
+  path.join(WORKSPACE_ROOT, 'tasks.md')
+].filter(p => {
+  try { require('fs').accessSync(p); return true; } catch { return false; }
+});
+
+const watcher = chokidar.watch(watchPaths.length > 0 ? watchPaths : WORKSPACE_ROOT, {
   ignored: [
     /(^|[\/\\])\../, // ignore dotfiles
     /node_modules/,
@@ -433,6 +470,9 @@ const watcher = chokidar.watch(WORKSPACE_ROOT, {
 });
 
 watcher.on('all', (event, filePath) => {
+  // Invalidate structure cache on file changes
+  invalidateStructureCache();
+
   // Debounce rapid changes
   if (fileChangeTimeout) clearTimeout(fileChangeTimeout);
   fileChangeTimeout = setTimeout(() => {
@@ -442,7 +482,7 @@ watcher.on('all', (event, filePath) => {
 });
 
 watcher.on('ready', () => {
-  console.log(`Watching for file changes in: ${WORKSPACE_ROOT}`);
+  console.log(`Watching for file changes in: ${watchPaths.length > 0 ? watchPaths.join(', ') : WORKSPACE_ROOT}`);
 });
 
 // Git sync - pull changes from remote every 30 seconds
@@ -513,85 +553,128 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', mode: 'local' });
 });
 
-// Get workspace structure
-app.get('/api/structure', async (req, res) => {
-  try {
-    const structure = {
-      domains: [],
-      strategy: []
-    };
+// Get workspace structure (with caching and parallel I/O)
+async function buildStructure() {
+  const structure = { domains: [], strategy: [] };
+  const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
 
-    const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
-    const domains = await fs.readdir(domainsPath);
+  // Read all domains in parallel
+  const domainNames = await fs.readdir(domainsPath);
+  const domainStats = await Promise.all(
+    domainNames.map(async (name) => {
+      const domainPath = path.join(domainsPath, name);
+      try {
+        const stat = await fs.stat(domainPath);
+        return { name, domainPath, isDir: stat.isDirectory() };
+      } catch {
+        return { name, domainPath, isDir: false };
+      }
+    })
+  );
 
-    for (const domain of domains) {
-      const domainPath = path.join(domainsPath, domain);
-      const stat = await fs.stat(domainPath);
-      if (stat.isDirectory()) {
-        const domainData = {
-          name: domain,
-          path: `/domains/${domain}`,
-          folders: [],
-          activeBets: [],
-          goals: []
-        };
+  // Process each domain in parallel
+  const domainPromises = domainStats
+    .filter(d => d.isDir)
+    .map(async ({ name: domain, domainPath }) => {
+      const domainData = {
+        name: domain,
+        path: `/domains/${domain}`,
+        folders: [],
+        activeBets: [],
+        goals: []
+      };
 
-        // Try to load goals for this domain
-        try {
-          const goalsPath = path.join(domainPath, 'goals.md');
-          const goalsContent = await fs.readFile(goalsPath, 'utf-8');
-          const parsed = matter(goalsContent);
-          domainData.goals = parsed.data.goals || [];
-        } catch (e) {
-          // No goals.md file
-        }
+      // Load goals and contents in parallel
+      const [goalsResult, contents] = await Promise.all([
+        fs.readFile(path.join(domainPath, 'goals.md'), 'utf-8').catch(() => null),
+        fs.readdir(domainPath).catch(() => [])
+      ]);
 
-        const contents = await fs.readdir(domainPath);
-        for (const item of contents) {
+      if (goalsResult) {
+        const parsed = matter(goalsResult);
+        domainData.goals = parsed.data.goals || [];
+      }
+
+      // Get stats for all items in parallel
+      const itemStats = await Promise.all(
+        contents.map(async (item) => {
           const itemPath = path.join(domainPath, item);
-          const itemStat = await fs.stat(itemPath);
-          if (itemStat.isDirectory()) {
-            domainData.folders.push({
-              name: item,
-              path: `/domains/${domain}/${item}`
-            });
+          try {
+            const stat = await fs.stat(itemPath);
+            return { item, itemPath, isDir: stat.isDirectory() };
+          } catch {
+            return { item, itemPath, isDir: false };
+          }
+        })
+      );
 
-            // Get active bets
-            if (item === '01_active_bets') {
-              const bets = await fs.readdir(itemPath);
-              for (const bet of bets) {
-                const betPath = path.join(itemPath, bet);
-                const betStat = await fs.stat(betPath);
-                if (betStat.isDirectory()) {
-                  domainData.activeBets.push({
-                    name: bet,
-                    path: `/domains/${domain}/01_active_bets/${bet}`
-                  });
-                }
-              }
-            }
+      // Process folders and collect bet promises
+      const betPromises = [];
+      for (const { item, itemPath, isDir } of itemStats) {
+        if (isDir) {
+          domainData.folders.push({ name: item, path: `/domains/${domain}/${item}` });
+
+          if (item === '01_active_bets') {
+            betPromises.push(
+              fs.readdir(itemPath).then(async (bets) => {
+                const betStats = await Promise.all(
+                  bets.map(async (bet) => {
+                    const betPath = path.join(itemPath, bet);
+                    try {
+                      const stat = await fs.stat(betPath);
+                      return { bet, isDir: stat.isDirectory() };
+                    } catch {
+                      return { bet, isDir: false };
+                    }
+                  })
+                );
+                return betStats.filter(b => b.isDir).map(b => ({
+                  name: b.bet,
+                  path: `/domains/${domain}/01_active_bets/${b.bet}`
+                }));
+              }).catch(() => [])
+            );
           }
         }
-        structure.domains.push(domainData);
       }
+
+      // Wait for all bets to resolve
+      const betResults = await Promise.all(betPromises);
+      domainData.activeBets = betResults.flat();
+
+      return domainData;
+    });
+
+  structure.domains = await Promise.all(domainPromises);
+
+  // Get strategy files in parallel with domain processing
+  const strategyPath = path.join(WORKSPACE_ROOT, '00_strategy');
+  try {
+    const strategyFiles = await fs.readdir(strategyPath);
+    structure.strategy = strategyFiles
+      .filter(file => file.endsWith('.md') && !file.startsWith('.'))
+      .map(file => ({ name: file.replace('.md', ''), path: `/00_strategy/${file}` }));
+  } catch {
+    // Strategy folder may not exist
+  }
+
+  return structure;
+}
+
+app.get('/api/structure', async (req, res) => {
+  try {
+    // Check cache first
+    const now = Date.now();
+    if (structureCache && (now - structureCacheTime) < STRUCTURE_CACHE_TTL) {
+      return res.json(structureCache);
     }
 
-    // Get strategy files
-    const strategyPath = path.join(WORKSPACE_ROOT, '00_strategy');
-    try {
-      const strategyFiles = await fs.readdir(strategyPath);
-      for (const file of strategyFiles) {
-        // Filter out dot files (like .DS_Store, ._* Apple Double files)
-        if (file.endsWith('.md') && !file.startsWith('.')) {
-          structure.strategy.push({
-            name: file.replace('.md', ''),
-            path: `/00_strategy/${file}`
-          });
-        }
-      }
-    } catch (e) {
-      // Strategy folder may not exist
-    }
+    // Build fresh structure
+    const structure = await buildStructure();
+
+    // Update cache
+    structureCache = structure;
+    structureCacheTime = now;
 
     res.json(structure);
   } catch (error) {
@@ -643,83 +726,95 @@ app.post('/api/tasks', async (req, res) => {
   }
 });
 
-// Get all bets with status
+// Get all bets with status (parallelized I/O)
 app.get('/api/bets', async (req, res) => {
   try {
-    const bets = [];
     const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
     const domains = await fs.readdir(domainsPath);
 
-    // First, load all domain goals for lookup
-    const domainGoals = {};
-    for (const domain of domains) {
-      try {
-        const goalsPath = path.join(domainsPath, domain, 'goals.md');
-        const goalsContent = await fs.readFile(goalsPath, 'utf-8');
-        const parsed = matter(goalsContent);
-        domainGoals[domain] = parsed.data.goals || [];
-      } catch (e) {
-        domainGoals[domain] = [];
-      }
-    }
+    // Load all domain goals in parallel
+    const goalsResults = await Promise.all(
+      domains.map(async (domain) => {
+        try {
+          const goalsPath = path.join(domainsPath, domain, 'goals.md');
+          const goalsContent = await fs.readFile(goalsPath, 'utf-8');
+          const parsed = matter(goalsContent);
+          return { domain, goals: parsed.data.goals || [] };
+        } catch {
+          return { domain, goals: [] };
+        }
+      })
+    );
+    const domainGoals = Object.fromEntries(goalsResults.map(r => [r.domain, r.goals]));
 
-    for (const domain of domains) {
+    // Process all domains in parallel
+    const domainBetPromises = domains.map(async (domain) => {
       const betsPath = path.join(domainsPath, domain, '01_active_bets');
       try {
         const betDirs = await fs.readdir(betsPath);
-        for (const betDir of betDirs) {
+
+        // Process all bets in this domain in parallel
+        const betPromises = betDirs.map(async (betDir) => {
           const betPath = path.join(betsPath, betDir);
-          const stat = await fs.stat(betPath);
-          if (stat.isDirectory()) {
+          try {
+            const stat = await fs.stat(betPath);
+            if (!stat.isDirectory()) return null;
+
             const bet = {
               name: betDir,
               domain,
               path: `/domains/${domain}/01_active_bets/${betDir}`,
               files: {},
-              priority: Infinity // Default to lowest priority
+              priority: Infinity
             };
 
-            // Read bet files
+            // Read all .md files in parallel
             const files = await fs.readdir(betPath);
-            for (const file of files) {
-              if (file.endsWith('.md')) {
-                const filePath = path.join(betPath, file);
-                const content = await fs.readFile(filePath, 'utf-8');
-                bet.files[file.replace('.md', '')] = content;
+            const mdFiles = files.filter(f => f.endsWith('.md'));
+            const fileContents = await Promise.all(
+              mdFiles.map(async (file) => {
+                try {
+                  const content = await fs.readFile(path.join(betPath, file), 'utf-8');
+                  return { file, content };
+                } catch {
+                  return null;
+                }
+              })
+            );
 
-                // Parse priority, owner, and goal from status.md frontmatter
-                if (file === 'status.md') {
-                  const parsed = matter(content);
-                  if (parsed.data.priority !== undefined) {
-                    bet.priority = parsed.data.priority;
-                  }
-                  if (parsed.data.owner !== undefined) {
-                    bet.owner = parsed.data.owner;
-                  }
-                  if (parsed.data.goal !== undefined) {
-                    bet.goalId = parsed.data.goal;
-                    // Look up goal title from domain goals
-                    const goals = domainGoals[domain] || [];
-                    const goal = goals.find(g => g.id === parsed.data.goal);
-                    if (goal) {
-                      bet.goalTitle = goal.title;
-                    }
-                  }
+            for (const result of fileContents) {
+              if (!result) continue;
+              const { file, content } = result;
+              bet.files[file.replace('.md', '')] = content;
+
+              if (file === 'status.md') {
+                const parsed = matter(content);
+                if (parsed.data.priority !== undefined) bet.priority = parsed.data.priority;
+                if (parsed.data.owner !== undefined) bet.owner = parsed.data.owner;
+                if (parsed.data.goal !== undefined) {
+                  bet.goalId = parsed.data.goal;
+                  const goals = domainGoals[domain] || [];
+                  const goal = goals.find(g => g.id === parsed.data.goal);
+                  if (goal) bet.goalTitle = goal.title;
                 }
               }
             }
-            bets.push(bet);
+            return bet;
+          } catch {
+            return null;
           }
-        }
-      } catch (e) {
-        // No active bets in this domain
+        });
+
+        return (await Promise.all(betPromises)).filter(Boolean);
+      } catch {
+        return [];
       }
-    }
+    });
 
-    // Sort by priority (lower number = higher priority)
-    bets.sort((a, b) => a.priority - b.priority);
+    const allBets = (await Promise.all(domainBetPromises)).flat();
+    allBets.sort((a, b) => a.priority - b.priority);
 
-    res.json(bets);
+    res.json(allBets);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -1070,8 +1165,52 @@ app.get('/api/auth/google/callback', async (req, res) => {
     const { tokens } = await oauth2Client.getToken(code);
     await saveTokens(username, tokens);
     oauth2Client.setCredentials(tokens);
-    // Redirect back to frontend
-    res.redirect(`${FRONTEND_URL}/calendar`);
+
+    // Check if request came from Electron (opened in external browser)
+    const isElectronAuth = req.headers['sec-fetch-dest'] === 'document';
+
+    // Show a success page that can be closed (for external browser auth)
+    res.send(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Connected!</title>
+          <style>
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+              display: flex;
+              justify-content: center;
+              align-items: center;
+              height: 100vh;
+              margin: 0;
+              background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+              color: white;
+            }
+            .container {
+              text-align: center;
+              padding: 40px;
+              background: rgba(255,255,255,0.1);
+              border-radius: 16px;
+              backdrop-filter: blur(10px);
+            }
+            h1 { margin: 0 0 16px 0; }
+            p { opacity: 0.9; }
+            .checkmark { font-size: 48px; margin-bottom: 16px; }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="checkmark">✓</div>
+            <h1>Google Calendar Connected!</h1>
+            <p>You can close this tab and return to PM OS.</p>
+          </div>
+          <script>
+            // Try to close the tab after a delay
+            setTimeout(() => { window.close(); }, 3000);
+          </script>
+        </body>
+      </html>
+    `);
   } catch (e) {
     console.error('OAuth callback error:', e);
     res.redirect(`${FRONTEND_URL}/?auth_error=${encodeURIComponent(e.message)}`);
@@ -1323,8 +1462,12 @@ async function deleteJiraToken(username) {
 
 // Helper to extract Jira ticket from status.md content
 function extractJiraTicket(content) {
-  const match = content.match(/\*\*Jira Ticket:\*\*\s*([A-Z]+-\d+)/i);
-  return match ? match[1] : null;
+  // Check for Jira Ticket or Jira Epic (Epic is created via Groove sync)
+  const ticketMatch = content.match(/\*\*Jira Ticket:\*\*\s*([A-Z]+-\d+)/i);
+  if (ticketMatch) return ticketMatch[1];
+
+  const epicMatch = content.match(/\*\*Jira Epic:\*\*\s*([A-Z]+-\d+)/i);
+  return epicMatch ? epicMatch[1] : null;
 }
 
 function extractGrooveInitiative(content) {
@@ -1334,6 +1477,11 @@ function extractGrooveInitiative(content) {
 
 function extractGrooveDoD(content) {
   const match = content.match(/\*\*Groove DoD:\*\*\s*(\S+)/i);
+  return match ? match[1] : null;
+}
+
+function extractGrooveEpic(content) {
+  const match = content.match(/\*\*Groove Epic:\*\*\s*(\S+)/i);
   return match ? match[1] : null;
 }
 
@@ -1642,27 +1790,68 @@ app.get('/api/report/preview', async (req, res) => {
           try {
             const content = await fs.readFile(statusPath, 'utf-8');
             const jiraTicket = extractJiraTicket(content);
+            const validJiraTicket = jiraTicket && jiraTicket !== 'FTI-XXX' ? jiraTicket : null;
 
-            if (jiraTicket && jiraTicket !== 'FTI-XXX') {
-              const updateText = generateJiraUpdateText(betDir, content);
-              const grooveInitiative = extractGrooveInitiative(content);
-              const grooveDoD = extractGrooveDoD(content);
-              reports.push({
-                bet: betDir,
-                domain,
-                jiraTicket,
-                grooveInitiative,
-                grooveDoD,
-                updateText,
-                statusPath: `/domains/${domain}/01_active_bets/${betDir}/status.md`
-              });
-            }
+            // Include all active bets, even those without Jira tickets
+            const updateText = generateJiraUpdateText(betDir, content);
+            const grooveInitiative = extractGrooveInitiative(content);
+            const grooveDoD = extractGrooveDoD(content);
+            const grooveEpic = extractGrooveEpic(content);
+            reports.push({
+              id: `${domain}-${betDir}`,
+              bet: betDir,
+              domain,
+              jiraTicket: validJiraTicket,
+              grooveInitiative,
+              grooveDoD,
+              grooveEpic,
+              updateText,
+              statusPath: `/domains/${domain}/01_active_bets/${betDir}/status.md`
+            });
           } catch (e) {
             // No status.md file
           }
         }
       } catch (e) {
         // No active bets in this domain
+      }
+    }
+
+    // Enrich reports with Jira tickets from Groove Epics
+    const epicsToFetch = reports.filter(r => r.grooveEpic && !r.jiraTicket);
+    if (epicsToFetch.length > 0) {
+      try {
+        // Fetch all epics in parallel
+        const epicPromises = epicsToFetch.map(async (report) => {
+          try {
+            const data = await queryGroove(`
+              query GetEpic($id: String!) {
+                epic(id: $id) {
+                  id
+                  jiraIssueKey
+                }
+              }
+            `, { id: report.grooveEpic });
+            return { id: report.id, jiraIssueKey: data.data?.epic?.jiraIssueKey };
+          } catch (e) {
+            console.error(`Failed to fetch Epic ${report.grooveEpic}:`, e.message);
+            return { id: report.id, jiraIssueKey: null };
+          }
+        });
+
+        const epicResults = await Promise.all(epicPromises);
+
+        // Update reports with fetched Jira tickets
+        for (const result of epicResults) {
+          if (result.jiraIssueKey) {
+            const report = reports.find(r => r.id === result.id);
+            if (report) {
+              report.jiraTicket = result.jiraIssueKey;
+            }
+          }
+        }
+      } catch (e) {
+        console.error('Failed to enrich reports with Groove data:', e.message);
       }
     }
 
@@ -1798,7 +1987,7 @@ app.get('/api/groove/details', async (req, res) => {
 });
 
 // Default FinE org ID and parent initiative for Groove
-const FINE_ORG_ID = 'a3761b6b-e1f9-4c5f-9336-160fc211348b';
+const FINE_ORG_ID = '3598bf59-007c-40f5-9597-6748bf2cf1aa'; // FinE - Product
 const FINE_PARENT_INITIATIVE = 'INIT-816';
 
 // Search for existing initiatives (like groove-web)
@@ -1837,6 +2026,31 @@ app.get('/api/groove/search', async (req, res) => {
     res.json({ initiatives });
   } catch (e) {
     console.error('Groove search error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Debug endpoint to get epic details
+app.get('/api/groove/epic/:id', async (req, res) => {
+  try {
+    const data = await queryGroove(`
+      query GetEpic($id: String!) {
+        epic(id: $id) {
+          id
+          title
+          description
+          status
+          owner { email }
+          org { id name }
+          definitionOfDone { id title }
+          jiraIssueKey
+          startDate
+          dueDate
+        }
+      }
+    `, { id: req.params.id });
+    res.json(data.data?.epic || { error: 'Not found' });
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
@@ -1924,20 +2138,71 @@ app.post('/api/groove/link', express.json(), async (req, res) => {
 
     console.log('Created DoD:', dodId);
 
-    // Update status.md with Groove IDs
+    // Create Epic under the DoD (this will sync to Jira automatically)
+    const epicData = await queryGroove(`
+      mutation CreateEpic($epic: EpicCreate!) {
+        createEpic(epic: $epic) {
+          id
+          title
+          jiraIssueKey
+        }
+      }
+    `, {
+      epic: {
+        title: betName,
+        description: `Epic for ${betName}`,
+        definitionOfDoneId: dodId,
+        ownerEmail: ownerEmail,
+        orgId: FINE_ORG_ID,
+        status: 'BACKLOG'
+      }
+    });
+
+    const epicId = epicData.data?.createEpic?.id;
+    const jiraIssueKey = epicData.data?.createEpic?.jiraIssueKey;
+
+    if (!epicId) {
+      throw new Error('Failed to create Epic: ' + JSON.stringify(epicData));
+    }
+
+    console.log('Created Epic:', epicId, 'Jira:', jiraIssueKey || '(syncing...)');
+
+    // Update status.md with Groove IDs and Jira Epic
     const fullStatusPath = path.join(WORKSPACE_ROOT, statusPath);
     let content = await fs.readFile(fullStatusPath, 'utf-8');
 
-    // Add Groove IDs after Jira Ticket line
+    // Build the Groove links block
+    let grooveBlock = `**Groove Initiative:** ${initiativeId}\n**Groove DoD:** ${dodId}\n**Groove Epic:** ${epicId}`;
+    if (jiraIssueKey) {
+      grooveBlock += `\n**Jira Epic:** ${jiraIssueKey}`;
+    }
+
+    // Add Groove IDs - either after existing Jira Ticket line or at the top
     if (!content.includes('**Groove Initiative:**')) {
-      content = content.replace(
-        /(\*\*Jira Ticket:\*\*[^\n]*)/,
-        `$1\n**Groove Initiative:** ${initiativeId}\n**Groove DoD:** ${dodId}`
-      );
+      if (content.includes('**Jira Ticket:**') || content.includes('**Jira Epic:**')) {
+        content = content.replace(
+          /(\*\*Jira (?:Ticket|Epic):\*\*[^\n]*)/,
+          `${grooveBlock}\n$1`
+        );
+      } else {
+        // No existing Jira line, add at the start (after first heading if present)
+        if (content.startsWith('#')) {
+          content = content.replace(/^(#[^\n]*\n)/, `$1\n${grooveBlock}\n`);
+        } else {
+          content = grooveBlock + '\n\n' + content;
+        }
+        // Also add Jira Epic if we got one
+        if (jiraIssueKey && !content.includes('**Jira Epic:**')) {
+          content = content.replace(
+            /(\*\*Groove Epic:\*\*[^\n]*)/,
+            `$1\n**Jira Epic:** ${jiraIssueKey}`
+          );
+        }
+      }
       await fs.writeFile(fullStatusPath, content, 'utf-8');
     }
 
-    res.json({ success: true, initiativeId, dodId });
+    res.json({ success: true, initiativeId, dodId, epicId, jiraIssueKey });
   } catch (e) {
     console.error('Groove link error:', e);
     res.status(500).json({ error: e.message });
@@ -3319,16 +3584,25 @@ wss.on('connection', async (ws) => {
   });
 });
 
-// Serve static files in production
-if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(__dirname, 'dist')));
+// Serve static files in production or Electron mode
+const shouldServeStatic = process.env.NODE_ENV === 'production' || process.env.ELECTRON_MODE === 'true';
+console.log(`Static file serving: ${shouldServeStatic ? 'enabled' : 'disabled'} (NODE_ENV=${process.env.NODE_ENV}, ELECTRON_MODE=${process.env.ELECTRON_MODE})`);
+
+// Always serve downloads folder (for DMG distribution)
+const downloadsPath = path.join(__dirname, 'public', 'downloads');
+app.use('/downloads', express.static(downloadsPath));
+
+if (shouldServeStatic) {
+  const distPath = path.join(__dirname, 'dist');
+  console.log(`Serving static files from: ${distPath}`);
+  app.use(express.static(distPath));
 
   // Fallback to index.html for SPA routing (Express 5 uses {*splat} instead of *)
   app.get('/{*splat}', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/terminal')) {
       return next();
     }
-    res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    res.sendFile(path.join(distPath, 'index.html'));
   });
 }
 
@@ -3355,6 +3629,11 @@ async function startServer() {
     console.log(`PM OS API running at http://localhost:${PORT}`);
     console.log(`Terminal WebSocket available at ws://localhost:${PORT}/terminal`);
     console.log(`Workspace: ${WORKSPACE_ROOT}`);
+
+    // Notify parent process (Electron) that server is ready
+    if (process.send) {
+      process.send({ type: 'server-ready', port: PORT });
+    }
   });
 }
 

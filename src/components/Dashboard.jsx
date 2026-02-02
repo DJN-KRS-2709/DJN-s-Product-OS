@@ -1,11 +1,35 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo, memo } from 'react'
 import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target } from 'lucide-react'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import CalendarWidget from './CalendarWidget'
 
-function SortableBetCard({ bet, onNavigate, getStatusFromBet, getDescriptionFromBet, getPhaseFromBet, currentUser }) {
+// Helper functions moved outside component to avoid recreation
+function getStatusFromBet(bet) {
+  const status = bet.files?.status || ''
+  const onHoldPattern = /\*\*(Status|Phase):\*\*\s*On Hold/i
+  const blockedPattern = /\*\*(Status|Phase):\*\*\s*Blocked/i
+  const completePattern = /\*\*(Status|Phase):\*\*\s*(Complete|Done|Finished)/i
+  if (onHoldPattern.test(status)) return 'onhold'
+  if (blockedPattern.test(status)) return 'blocked'
+  if (completePattern.test(status)) return 'complete'
+  return 'active'
+}
+
+function getPhaseFromBet(bet) {
+  const status = bet.files?.status || ''
+  const phaseMatch = status.match(/\*\*Phase:\*\*\s*(.+)/i)
+  return phaseMatch ? phaseMatch[1].trim() : 'Unknown'
+}
+
+function getDescriptionFromBet(bet) {
+  const status = bet.files?.status || ''
+  const descMatch = status.match(/\*\*Description:\*\*\s*(.+)/i)
+  return descMatch ? descMatch[1].trim() : null
+}
+
+const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, currentUser }) {
   const {
     attributes,
     listeners,
@@ -15,15 +39,21 @@ function SortableBetCard({ bet, onNavigate, getStatusFromBet, getDescriptionFrom
     isDragging
   } = useSortable({ id: bet.path })
 
-  const style = {
+  const style = useMemo(() => ({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.5 : 1,
     zIndex: isDragging ? 1000 : 'auto'
-  }
+  }), [transform, transition, isDragging])
 
   const status = getStatusFromBet(bet)
+  const description = getDescriptionFromBet(bet)
+  const phase = getPhaseFromBet(bet)
   const isOwnBet = bet.owner === currentUser
+
+  const handleNavigate = useCallback(() => {
+    onNavigate(`/domain/${bet.domain}/bet/${bet.name}`)
+  }, [onNavigate, bet.domain, bet.name])
 
   return (
     <div
@@ -41,7 +71,7 @@ function SortableBetCard({ bet, onNavigate, getStatusFromBet, getDescriptionFrom
           >
             <GripVertical size={16} />
           </div>
-          <div onClick={() => onNavigate(`/domain/${bet.domain}/bet/${bet.name}`)} style={{ cursor: 'pointer' }}>
+          <div onClick={handleNavigate} style={{ cursor: 'pointer' }}>
             <div className="bet-card-title">{bet.name}</div>
             <div className="bet-card-meta">
               <span className="bet-card-domain">{bet.domain}</span>
@@ -61,14 +91,14 @@ function SortableBetCard({ bet, onNavigate, getStatusFromBet, getDescriptionFrom
           {status === 'onhold' ? 'on hold' : status}
         </span>
       </div>
-      {getDescriptionFromBet(bet) && (
-        <div className="bet-card-description" onClick={() => onNavigate(`/domain/${bet.domain}/bet/${bet.name}`)} style={{ cursor: 'pointer' }}>
-          {getDescriptionFromBet(bet)}
+      {description && (
+        <div className="bet-card-description" onClick={handleNavigate} style={{ cursor: 'pointer' }}>
+          {description}
         </div>
       )}
-      <div className="bet-card-footer" onClick={() => onNavigate(`/domain/${bet.domain}/bet/${bet.name}`)} style={{ cursor: 'pointer' }}>
+      <div className="bet-card-footer" onClick={handleNavigate} style={{ cursor: 'pointer' }}>
         <div className="bet-card-status">
-          Phase: {getPhaseFromBet(bet)}
+          Phase: {phase}
         </div>
         {bet.goalTitle && (
           <div className="bet-card-goal">
@@ -79,7 +109,7 @@ function SortableBetCard({ bet, onNavigate, getStatusFromBet, getDescriptionFrom
       </div>
     </div>
   )
-}
+})
 
 function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
   const [bets, setBets] = useState([])
@@ -157,7 +187,7 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
     }
   }
 
-  const handleDragEnd = (event) => {
+  const handleDragEnd = useCallback((event) => {
     const { active, over } = event
 
     if (active.id !== over?.id) {
@@ -169,38 +199,23 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
         return reordered
       })
     }
-  }
+  }, [])
 
-  const getStatusFromBet = (bet) => {
-    const status = bet.files?.status || ''
-    // Look for explicit status markers, not just any occurrence of the word
-    const onHoldPattern = /\*\*(Status|Phase):\*\*\s*On Hold/i
-    const blockedPattern = /\*\*(Status|Phase):\*\*\s*Blocked/i
-    const completePattern = /\*\*(Status|Phase):\*\*\s*(Complete|Done|Finished)/i
-    if (onHoldPattern.test(status)) return 'onhold'
-    if (blockedPattern.test(status)) return 'blocked'
-    if (completePattern.test(status)) return 'complete'
-    return 'active'
-  }
+  // Memoize filtered bets to avoid recalculation on every render
+  const displayedBets = useMemo(() => {
+    return showOnlyMyBets
+      ? bets.filter(bet => bet.owner === currentUser)
+      : bets
+  }, [bets, showOnlyMyBets, currentUser])
 
-  const getPhaseFromBet = (bet) => {
-    const status = bet.files?.status || ''
-    const phaseMatch = status.match(/\*\*Phase:\*\*\s*(.+)/i)
-    return phaseMatch ? phaseMatch[1].trim() : 'Unknown'
-  }
+  const myBetsCount = useMemo(() => {
+    return bets.filter(bet => bet.owner === currentUser).length
+  }, [bets, currentUser])
 
-  const getDescriptionFromBet = (bet) => {
-    const status = bet.files?.status || ''
-    const descMatch = status.match(/\*\*Description:\*\*\s*(.+)/i)
-    return descMatch ? descMatch[1].trim() : null
-  }
-
-  // Filter bets based on "my bets" toggle
-  const displayedBets = showOnlyMyBets
-    ? bets.filter(bet => bet.owner === currentUser)
-    : bets
-
-  const myBetsCount = bets.filter(bet => bet.owner === currentUser).length
+  // Memoize domains with goals
+  const domainsWithGoals = useMemo(() => {
+    return structure.domains.filter(d => d.goals && d.goals.length > 0)
+  }, [structure.domains])
 
   return (
     <>
@@ -281,9 +296,6 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
                         key={bet.path}
                         bet={bet}
                         onNavigate={onNavigate}
-                        getStatusFromBet={getStatusFromBet}
-                        getDescriptionFromBet={getDescriptionFromBet}
-                        getPhaseFromBet={getPhaseFromBet}
                         currentUser={currentUser}
                       />
                     ))}
@@ -294,7 +306,7 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
           </div>
 
           {/* Domain Goals Summary */}
-          {structure.domains.some(d => d.goals && d.goals.length > 0) && (
+          {domainsWithGoals.length > 0 && (
             <div className="card">
               <div className="card-header">
                 <h3>Domain Goals</h3>
@@ -302,33 +314,31 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
               </div>
               <div className="card-body" style={{ padding: 0 }}>
                 <div className="goals-summary">
-                  {structure.domains
-                    .filter(d => d.goals && d.goals.length > 0)
-                    .map(domain => (
-                      <div key={domain.name} className="goals-domain-section">
-                        <div
-                          className="goals-domain-name"
-                          onClick={() => onNavigate(`/domain/${domain.name}`)}
-                          style={{ cursor: 'pointer' }}
-                        >
-                          {domain.name}
-                        </div>
-                        <div className="goals-domain-list">
-                          {domain.goals.filter(g => g.status === 'active').map(goal => {
-                            const betCount = bets.filter(b => b.domain === domain.name && b.goalId === goal.id).length
-                            return (
-                              <div key={goal.id} className="goal-summary-item">
-                                <span className="goal-summary-title">{goal.title}</span>
-                                <span className={`goal-summary-bets ${betCount === 0 ? 'no-bets' : ''}`}>
-                                  <Lightbulb size={10} />
-                                  {betCount}
-                                </span>
-                              </div>
-                            )
-                          })}
-                        </div>
+                  {domainsWithGoals.map(domain => (
+                    <div key={domain.name} className="goals-domain-section">
+                      <div
+                        className="goals-domain-name"
+                        onClick={() => onNavigate(`/domain/${domain.name}`)}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        {domain.name}
                       </div>
-                    ))}
+                      <div className="goals-domain-list">
+                        {domain.goals.filter(g => g.status === 'active').map(goal => {
+                          const betCount = bets.filter(b => b.domain === domain.name && b.goalId === goal.id).length
+                          return (
+                            <div key={goal.id} className="goal-summary-item">
+                              <span className="goal-summary-title">{goal.title}</span>
+                              <span className={`goal-summary-bets ${betCount === 0 ? 'no-bets' : ''}`}>
+                                <Lightbulb size={10} />
+                                {betCount}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

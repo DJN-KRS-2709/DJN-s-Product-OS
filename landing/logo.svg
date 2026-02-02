@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Playful rocket/arrow launching upward - represents momentum and product launches -->
+  <defs>
+    <linearGradient id="rocketGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#6366f1"/>
+      <stop offset="100%" style="stop-color:#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="flameGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#f97316"/>
+      <stop offset="50%" style="stop-color:#eab308"/>
+      <stop offset="100%" style="stop-color:#fde047"/>
+    </linearGradient>
+  </defs>
+
+  <style>
+    @keyframes flameFlicker {
+      0%, 100% { transform: scaleY(1) scaleX(1); opacity: 1; }
+      25% { transform: scaleY(1.1) scaleX(0.95); opacity: 0.9; }
+      50% { transform: scaleY(0.9) scaleX(1.05); opacity: 1; }
+      75% { transform: scaleY(1.05) scaleX(0.98); opacity: 0.95; }
+    }
+    @keyframes sparkle {
+      0%, 100% { opacity: 0.3; transform: scale(0.8); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+    .flame { animation: flameFlicker 0.4s ease-in-out infinite; transform-origin: center top; }
+    .flame-inner { animation: flameFlicker 0.3s ease-in-out infinite 0.1s; transform-origin: center top; }
+    .flame-core { animation: flameFlicker 0.25s ease-in-out infinite 0.15s; transform-origin: center top; }
+    .sparkle1 { animation: sparkle 2s ease-in-out infinite; transform-origin: center; }
+    .sparkle2 { animation: sparkle 2.5s ease-in-out infinite 0.5s; transform-origin: center; }
+    .sparkle3 { animation: sparkle 1.8s ease-in-out infinite 1s; transform-origin: center; }
+    .sparkle4 { animation: sparkle 2.2s ease-in-out infinite 0.3s; transform-origin: center; }
+  </style>
+
+  <!-- Background circle -->
+  <circle cx="60" cy="60" r="56" fill="#1e1b4b" opacity="0.1"/>
+
+  <!-- Main rocket body - playful rounded shape -->
+  <path d="M60 15
+           C75 15, 85 30, 85 50
+           L85 70
+           C85 80, 75 85, 60 85
+           C45 85, 35 80, 35 70
+           L35 50
+           C35 30, 45 15, 60 15Z"
+        fill="url(#rocketGrad)"/>
+
+  <!-- Window/porthole -->
+  <circle cx="60" cy="45" r="12" fill="#1e1b4b"/>
+  <circle cx="60" cy="45" r="8" fill="#e0e7ff"/>
+  <circle cx="57" cy="42" r="3" fill="white" opacity="0.8"/>
+
+  <!-- Fins - playful triangles -->
+  <path d="M35 65 L20 80 L35 75 Z" fill="#4f46e5"/>
+  <path d="M85 65 L100 80 L85 75 Z" fill="#4f46e5"/>
+
+  <!-- Flame/exhaust - bouncy shape -->
+  <ellipse class="flame" cx="60" cy="95" rx="15" ry="12" fill="url(#flameGrad)"/>
+  <ellipse class="flame-inner" cx="60" cy="100" rx="10" ry="8" fill="#fde047"/>
+  <ellipse class="flame-core" cx="60" cy="103" rx="5" ry="5" fill="#fef9c3"/>
+
+  <!-- Sparkles for extra playfulness -->
+  <circle class="sparkle1" cx="25" cy="30" r="3" fill="#8b5cf6" opacity="0.6"/>
+  <circle class="sparkle2" cx="95" cy="35" r="2" fill="#6366f1" opacity="0.5"/>
+  <circle class="sparkle3" cx="20" cy="55" r="2" fill="#a78bfa" opacity="0.4"/>
+  <circle class="sparkle4" cx="100" cy="60" r="2.5" fill="#8b5cf6" opacity="0.5"/>
+</svg>

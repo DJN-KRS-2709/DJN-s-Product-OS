@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
 import { Play, Clock, AlertOctagon, CheckCircle, Save, GripVertical, User, Filter } from 'lucide-react'
 import {
   DndContext,
@@ -111,28 +111,28 @@ function TaskBoard({ refreshKey, currentUser }) {
   const [activeTask, setActiveTask] = useState(null)
   const [showMyTasks, setShowMyTasks] = useState(false)
 
-  // Filter tasks by current user if "My Tasks" is enabled
-  const filterTasks = (taskList) => {
-    if (!showMyTasks || !currentUser) return taskList
-    const userLower = currentUser.toLowerCase()
-    return taskList.filter(task => {
-      if (!task.owner) return false
-      const ownerLower = task.owner.toLowerCase()
-      // Match if owner contains username OR username contains owner
-      // This handles "jamals" matching "Jamal" and vice versa
-      return ownerLower.includes(userLower) || userLower.includes(ownerLower)
-    })
-  }
+  // Memoize filtered tasks to avoid recalculation on every render
+  const filteredTasks = useMemo(() => {
+    const filterTasks = (taskList) => {
+      if (!showMyTasks || !currentUser) return taskList
+      const userLower = currentUser.toLowerCase()
+      return taskList.filter(task => {
+        if (!task.owner) return false
+        const ownerLower = task.owner.toLowerCase()
+        return ownerLower.includes(userLower) || userLower.includes(ownerLower)
+      })
+    }
 
-  const filteredTasks = {
-    inProgress: filterTasks(tasks.inProgress),
-    upNext: filterTasks(tasks.upNext),
-    blocked: filterTasks(tasks.blocked),
-    done: filterTasks(tasks.done),
-    parkingLot: filterTasks(tasks.parkingLot)
-  }
+    return {
+      inProgress: filterTasks(tasks.inProgress),
+      upNext: filterTasks(tasks.upNext),
+      blocked: filterTasks(tasks.blocked),
+      done: filterTasks(tasks.done),
+      parkingLot: filterTasks(tasks.parkingLot)
+    }
+  }, [tasks, showMyTasks, currentUser])
 
-  const handleTaskClick = (task) => {
+  const handleTaskClick = useCallback((task) => {
     // Build a prompt for Claude based on the task
     const subtasksText = task.subtasks.length > 0
       ? `\nSubtasks:\n${task.subtasks.map(s => `- [${s.done ? 'x' : ' '}] ${s.text}`).join('\n')}`
@@ -150,7 +150,7 @@ What should I focus on first?`
     window.dispatchEvent(new CustomEvent('open-claude-task', {
       detail: { task, prompt }
     }))
-  }
+  }, [])
 
   const sensors = useSensors(
     useSensor(PointerSensor, {

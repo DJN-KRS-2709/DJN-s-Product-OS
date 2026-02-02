@@ -79,8 +79,8 @@ function ReportPage({ currentUser }) {
       if (!response.ok) throw new Error('Failed to fetch reports')
       const data = await response.json()
       setReports(data.reports)
-      // Select all tickets by default
-      setSelectedTickets(new Set(data.reports.map(r => r.jiraTicket)))
+      // Select all tickets that have Jira links by default
+      setSelectedTickets(new Set(data.reports.filter(r => r.jiraTicket).map(r => r.id)))
     } catch (e) {
       setError(e.message)
     } finally {
@@ -101,10 +101,11 @@ function ReportPage({ currentUser }) {
   }
 
   const toggleAll = () => {
-    if (selectedTickets.size === reports.length) {
+    const linkedReports = reports.filter(r => r.jiraTicket)
+    if (selectedTickets.size === linkedReports.length) {
       setSelectedTickets(new Set())
     } else {
-      setSelectedTickets(new Set(reports.map(r => r.jiraTicket)))
+      setSelectedTickets(new Set(linkedReports.map(r => r.id)))
     }
   }
 
@@ -113,7 +114,7 @@ function ReportPage({ currentUser }) {
     setResults(null)
 
     const tickets = reports
-      .filter(r => selectedTickets.has(r.jiraTicket))
+      .filter(r => r.jiraTicket && selectedTickets.has(r.id))
       .map(r => ({ jiraTicket: r.jiraTicket, updateText: r.updateText }))
 
     try {
@@ -319,18 +320,17 @@ function ReportPage({ currentUser }) {
       {reports.length === 0 ? (
         <div className="report-empty">
           <AlertCircle size={40} />
-          <h3>No bets with Jira tickets</h3>
-          <p>Add a Jira ticket to your bet's status.md file using the format:<br />
-          <code>**Jira Ticket:** FTI-123</code></p>
+          <h3>No active bets found</h3>
+          <p>Create bets in your domains' <code>01_active_bets</code> directories to see them here.</p>
         </div>
       ) : (
         <>
           <div className="report-controls">
             <button className="report-select-all" onClick={toggleAll}>
-              {selectedTickets.size === reports.length ? 'Deselect All' : 'Select All'}
+              {selectedTickets.size === reports.filter(r => r.jiraTicket).length ? 'Deselect All' : 'Select All'}
             </button>
             <span className="report-count">
-              {selectedTickets.size} of {reports.length} selected
+              {selectedTickets.size} of {reports.filter(r => r.jiraTicket).length} linked bets selected
             </span>
             <div className="report-actions">
               <button
@@ -374,13 +374,14 @@ function ReportPage({ currentUser }) {
 
           <div className="report-list">
             {reports.map(report => (
-              <div key={report.jiraTicket} className="report-item">
+              <div key={report.id} className={`report-item ${!report.grooveEpic && !report.jiraTicket ? 'unlinked' : ''}`}>
                 <div className="report-item-header">
-                  <label className="report-checkbox">
+                  <label className={`report-checkbox ${!report.jiraTicket ? 'disabled' : ''}`}>
                     <input
                       type="checkbox"
-                      checked={selectedTickets.has(report.jiraTicket)}
-                      onChange={() => toggleTicket(report.jiraTicket)}
+                      checked={selectedTickets.has(report.id)}
+                      onChange={() => toggleTicket(report.id)}
+                      disabled={!report.jiraTicket}
                     />
                     <span className="checkmark"></span>
                   </label>
@@ -389,14 +390,40 @@ function ReportPage({ currentUser }) {
                     <span className="report-domain">{report.domain}</span>
                   </div>
                   <div className="report-links">
-                    <a
-                      href={`https://spotify.atlassian.net/browse/${report.jiraTicket}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="report-ticket-link"
-                    >
-                      {report.jiraTicket}
-                    </a>
+                    {report.jiraTicket ? (
+                      <a
+                        href={`https://spotify.atlassian.net/browse/${report.jiraTicket}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="report-ticket-link"
+                      >
+                        {report.jiraTicket}
+                      </a>
+                    ) : (
+                      <span className="report-no-jira">No FTI link</span>
+                    )}
+                    {report.grooveEpic && (
+                      <a
+                        href={`https://groove.spotify.net/epic/${report.grooveEpic}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="report-groove-epic-link"
+                        title="Groove Epic"
+                      >
+                        {report.grooveEpic}
+                      </a>
+                    )}
+                    {report.grooveDoD && (
+                      <a
+                        href={`https://groove.spotify.net/definition-of-done/${report.grooveDoD}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="report-groove-link dod"
+                        title="Groove DoD"
+                      >
+                        {report.grooveDoD}
+                      </a>
+                    )}
                     {report.grooveInitiative && (
                       <a
                         href={`https://groove.spotify.net/initiative/${report.grooveInitiative}`}
@@ -408,18 +435,7 @@ function ReportPage({ currentUser }) {
                         {report.grooveInitiative}
                       </a>
                     )}
-                    {report.grooveDoD && (
-                      <a
-                        href={`https://groove.spotify.net/dod/${report.grooveDoD}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="report-groove-link dod"
-                        title="Groove DoD"
-                      >
-                        {report.grooveDoD}
-                      </a>
-                    )}
-                    {!report.grooveInitiative && (
+                    {!report.grooveEpic && (
                       <button
                         onClick={() => openGrooveModal(report)}
                         className="report-link-groove-btn"
@@ -437,13 +453,13 @@ function ReportPage({ currentUser }) {
                   </div>
                   <button
                     className="report-preview-btn"
-                    onClick={() => setPreviewTicket(previewTicket === report.jiraTicket ? null : report.jiraTicket)}
+                    onClick={() => setPreviewTicket(previewTicket === report.id ? null : report.id)}
                   >
                     <Eye size={14} />
-                    {previewTicket === report.jiraTicket ? 'Hide' : 'Preview'}
+                    {previewTicket === report.id ? 'Hide' : 'Preview'}
                   </button>
                 </div>
-                {previewTicket === report.jiraTicket && (
+                {previewTicket === report.id && (
                   <div className="report-preview">
                     <pre>{report.updateText}</pre>
                   </div>

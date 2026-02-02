@@ -1,19 +1,26 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
-import Dashboard from './components/Dashboard'
-import TaskBoard from './components/TaskBoard'
-import GoalsPage from './components/GoalsPage'
-import DocumentViewer from './components/DocumentViewer'
-import BetViewer from './components/BetViewer'
-import FolderBrowser from './components/FolderBrowser'
-import CalendarPage from './components/CalendarPage'
-import ReportPage from './components/ReportPage'
-import SlackPage from './components/SlackPage'
-import MetricsPage from './components/MetricsPage'
-import ExcalidrawPage from './components/ExcalidrawPage'
-import TerminalPanel from './components/TerminalPanel'
 import UserPrompt from './components/UserPrompt'
+
+// Lazy load page components for code splitting
+const Dashboard = lazy(() => import('./components/Dashboard'))
+const TaskBoard = lazy(() => import('./components/TaskBoard'))
+const GoalsPage = lazy(() => import('./components/GoalsPage'))
+const DocumentViewer = lazy(() => import('./components/DocumentViewer'))
+const BetViewer = lazy(() => import('./components/BetViewer'))
+const FolderBrowser = lazy(() => import('./components/FolderBrowser'))
+const CalendarPage = lazy(() => import('./components/CalendarPage'))
+const ReportPage = lazy(() => import('./components/ReportPage'))
+const SlackPage = lazy(() => import('./components/SlackPage'))
+const MetricsPage = lazy(() => import('./components/MetricsPage'))
+const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
+const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
+
+// Loading fallback component
+function PageLoader() {
+  return <div className="page-loader">Loading...</div>
+}
 
 const CURRENT_USER_KEY = 'pm-os-current-user'
 
@@ -111,22 +118,26 @@ function App() {
         currentUser={currentUser}
       />
       <main className="main-content">
-        <Routes>
-          <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} />} />
-          <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} />} />
-          <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} />} />
-          <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
-          <Route path="/report" element={<ReportPage currentUser={currentUser} />} />
-          <Route path="/slack" element={<SlackPage currentUser={currentUser} />} />
-          <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
-          <Route path="/draw" element={<ExcalidrawPage />} />
-          <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
-          <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
-          <Route path="/domain/:domain/*" element={<FolderBrowser refreshKey={refreshKey} />} />
-          <Route path="/document" element={<DocumentViewer refreshKey={refreshKey} />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} />} />
+            <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} />} />
+            <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} />} />
+            <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
+            <Route path="/report" element={<ReportPage currentUser={currentUser} />} />
+            <Route path="/slack" element={<SlackPage currentUser={currentUser} />} />
+            <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
+            <Route path="/draw" element={<ExcalidrawPage />} />
+            <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
+            <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
+            <Route path="/domain/:domain/*" element={<FolderBrowser refreshKey={refreshKey} />} />
+            <Route path="/document" element={<DocumentViewer refreshKey={refreshKey} />} />
+          </Routes>
+        </Suspense>
       </main>
-      <TerminalPanel isOpen={terminalOpen} onClose={toggleTerminal} onRequestOpen={openTerminal} />
+      <Suspense fallback={null}>
+        <TerminalPanel isOpen={terminalOpen} onClose={toggleTerminal} onRequestOpen={openTerminal} />
+      </Suspense>
     </div>
   )
 }

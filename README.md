@@ -161,7 +161,34 @@ PM OS encodes a complete PM operating system:
 
 ---
 
-## Quick Start
+## Get Started
+
+### Install (1 minute)
+
+**You'll need:** A Mac and [Claude Code](https://claude.ai/code) installed.
+
+Open Terminal (press `Cmd + Space`, type "Terminal") and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jamals/pm-os/master/install.sh | bash
+```
+
+That's it. The app installs to your Applications folder and opens automatically.
+
+**Or download directly:** [PM OS for Mac →](http://pm-os.spotify.net/downloads/PM%20OS-1.0.0-arm64.dmg)
+
+### First run
+
+1. **Connect your tools** — The setup wizard walks you through Jira, Calendar, and Slack
+2. **Open the Terminal tab** — This is where you talk to AI
+3. **Start with:** *"What can you help me with?"*
+
+---
+
+### For developers
+
+<details>
+<summary>For developers who want full control</summary>
 
 ```bash
 git clone https://github.com/jamals/pm-os.git
@@ -172,23 +199,33 @@ npm run dev
 
 Open http://localhost:5847
 
-### Configure your integrations
-
-Copy `.env.local.example` to `.env.local` and add your credentials:
+**Configure integrations** in `.env.local`:
 
 ```bash
-# Jira (get token at https://id.atlassian.com/manage-profile/security/api-tokens)
+# Jira
 JIRA_EMAIL=you@company.com
-JIRA_API_TOKEN=your_token
+JIRA_API_TOKEN=your_token  # Get at https://id.atlassian.com/manage-profile/security/api-tokens
 
 # Google Calendar OAuth
 GOOGLE_CLIENT_ID=your_client_id
 GOOGLE_CLIENT_SECRET=your_client_secret
 ```
 
-### Teach AI your methodology
+</details>
 
-The magic is in `CLAUDE.md` — a prompt file that teaches AI how you think about product management. Customize it for your team's methodology, terminology, and workflows.
+---
+
+### Customize your AI copilot
+
+The magic is in `CLAUDE.md` — a prompt file that teaches AI how *you* think about product management.
+
+Edit it to include:
+- Your company's terminology
+- Your team's methodology
+- Your planning rhythms
+- What "done" looks like for you
+
+The more context you give, the better AI can help.
 
 ---
 

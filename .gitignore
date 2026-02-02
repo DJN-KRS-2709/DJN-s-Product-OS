@@ -22,3 +22,26 @@ secrets.json
 
 # Workspace data (cloned from WORKSPACE_REPO)
 workspace-data/
+*.dmg
+release/
+
+# Test artifacts
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Demo videos (large files)
+demos/
+
+# Build artifacts
+build/
+public/downloads/
+
+# Cache and temp files
+.pm-os/metrics-cache/
+.pm-os/python-*.py
+
+# Python
+__pycache__/
+*.pyc
+requirements.txt

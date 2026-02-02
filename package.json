@@ -1,17 +1,33 @@
 {
-  "name": "pm-workspace-ui",
+  "name": "pm-os",
+  "productName": "PM OS",
   "version": "1.0.0",
-  "description": "Local UI for PM Operating System workspace",
-  "main": "index.js",
+  "description": "Product Management Operating System - Desktop App",
+  "main": "electron/main/index.js",
   "scripts": {
     "dev": "concurrently \"npm run server\" \"npm run client\"",
     "server": "node server.js",
     "client": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "electron:dev": "concurrently \"cross-env NODE_ENV=development npm run server\" \"npm run client\" \"wait-on http://localhost:5847 && cross-env NODE_ENV=development electron .\"",
+    "electron:start": "electron .",
+    "electron:build": "npm run build && electron-builder",
+    "make": "npm run build && electron-builder --mac",
+    "make:dmg": "npm run build && electron-builder --mac dmg --arm64 && arch -x86_64 npx electron-builder --mac dmg --x64 && mv 'release/PM OS-1.0.0.dmg' 'release/PM OS-1.0.0-x64.dmg' 2>/dev/null || true && cp release/*.dmg landing/",
+    "make:zip": "npm run build && electron-builder --mac zip",
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:headed": "playwright test --headed",
+    "demo": "playwright test tests/demo.spec.js --headed"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "product-management",
+    "pm",
+    "electron",
+    "desktop"
+  ],
+  "author": "Jamal Sawyers",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
@@ -24,7 +40,6 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "@excalidraw/excalidraw": "^0.18.0",
     "@google-cloud/bigquery": "^8.1.1",
     "@google-cloud/secret-manager": "^6.1.1",
     "@slack/web-api": "^7.13.0",
@@ -36,9 +51,13 @@
     "concurrently": "^9.2.1",
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
+    "electron-log": "^5.4.3",
+    "electron-store": "^10.0.0",
+    "electron-updater": "^6.3.0",
     "express": "^5.2.1",
     "googleapis": "^144.0.0",
     "gray-matter": "^4.0.3",
+    "keytar": "^7.9.0",
     "lucide-react": "^0.563.0",
     "node-pty": "^1.1.0",
     "react": "^19.2.3",
@@ -49,5 +68,84 @@
     "remark-gfm": "^4.0.1",
     "vite": "^7.3.1",
     "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.1",
+    "cross-env": "^7.0.3",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.0",
+    "wait-on": "^8.0.0"
+  },
+  "build": {
+    "appId": "com.spotify.pm-os",
+    "productName": "PM OS",
+    "copyright": "Copyright © 2025 Spotify",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server.js",
+      ".pm-os/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ],
+    "asar": false,
+    "extraResources": [
+      {
+        "from": ".env.local",
+        "to": ".env.local",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "PM OS ${version}",
+      "icon": "build/icon.icns",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "jamals",
+      "repo": "pm-os"
+    }
   }
 }

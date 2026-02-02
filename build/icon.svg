@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- App icon version - static, optimized for small sizes -->
+  <defs>
+    <linearGradient id="rocketGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#6366f1"/>
+      <stop offset="100%" style="stop-color:#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="flameGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#f97316"/>
+      <stop offset="50%" style="stop-color:#eab308"/>
+      <stop offset="100%" style="stop-color:#fde047"/>
+    </linearGradient>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e1b4b"/>
+      <stop offset="100%" style="stop-color:#312e81"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square background for macOS style -->
+  <rect x="0" y="0" width="1024" height="1024" rx="228" ry="228" fill="url(#bgGrad)"/>
+
+  <!-- Subtle inner glow -->
+  <rect x="40" y="40" width="944" height="944" rx="200" ry="200" fill="none" stroke="#4338ca" stroke-width="2" opacity="0.3"/>
+
+  <!-- Main rocket body - scaled to 1024 -->
+  <g transform="translate(512, 512) scale(7.5) translate(-60, -60)">
+    <!-- Main rocket body -->
+    <path d="M60 15
+             C75 15, 85 30, 85 50
+             L85 70
+             C85 80, 75 85, 60 85
+             C45 85, 35 80, 35 70
+             L35 50
+             C35 30, 45 15, 60 15Z"
+          fill="url(#rocketGrad)"/>
+
+    <!-- Window/porthole -->
+    <circle cx="60" cy="45" r="12" fill="#1e1b4b"/>
+    <circle cx="60" cy="45" r="8" fill="#e0e7ff"/>
+    <circle cx="57" cy="42" r="3" fill="white" opacity="0.9"/>
+
+    <!-- Fins -->
+    <path d="M35 65 L20 80 L35 75 Z" fill="#4f46e5"/>
+    <path d="M85 65 L100 80 L85 75 Z" fill="#4f46e5"/>
+
+    <!-- Flame/exhaust -->
+    <ellipse cx="60" cy="95" rx="15" ry="12" fill="url(#flameGrad)"/>
+    <ellipse cx="60" cy="100" rx="10" ry="8" fill="#fde047"/>
+    <ellipse cx="60" cy="103" rx="5" ry="5" fill="#fef9c3"/>
+  </g>
+
+  <!-- Sparkles for extra flair -->
+  <circle cx="200" cy="200" r="20" fill="#a78bfa" opacity="0.6"/>
+  <circle cx="824" cy="250" r="15" fill="#8b5cf6" opacity="0.5"/>
+  <circle cx="180" cy="450" r="12" fill="#c4b5fd" opacity="0.4"/>
+  <circle cx="844" cy="520" r="18" fill="#a78bfa" opacity="0.5"/>
+</svg>

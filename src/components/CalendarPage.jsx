@@ -85,7 +85,30 @@ function CalendarPage({ refreshKey, currentUser }) {
   }
 
   const handleConnect = () => {
-    window.location.href = `http://localhost:3001/api/auth/google?user=${encodeURIComponent(currentUser)}`
+    const authUrl = `/api/auth/google?user=${encodeURIComponent(currentUser)}`;
+
+    // In Electron, open OAuth in external browser for better UX
+    if (window.electronAPI?.isElectron) {
+      window.electronAPI.openExternal(`http://localhost:3001${authUrl}`);
+      // Poll for auth completion since callback goes to browser
+      const pollInterval = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/auth/google/status?user=${encodeURIComponent(currentUser)}`);
+          const data = await res.json();
+          if (data.authenticated) {
+            clearInterval(pollInterval);
+            setAuthStatus({ authenticated: true, loading: false });
+            fetchTodayMeetings();
+          }
+        } catch (e) {
+          // Keep polling
+        }
+      }, 2000);
+      // Stop polling after 5 minutes
+      setTimeout(() => clearInterval(pollInterval), 300000);
+    } else {
+      window.location.href = authUrl;
+    }
   }
 
   const handleDisconnect = async () => {
