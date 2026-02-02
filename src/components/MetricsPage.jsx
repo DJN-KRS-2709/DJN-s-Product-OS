@@ -529,27 +529,38 @@ function ProductDashboard({ product, onAddSource, onUpdateSource, onDeleteSource
 
 const PYTHON_TEMPLATE = `import pandas as pd
 import requests
+import subprocess
+import json
 
-# Example: Fetch data from a REST API
-# response = requests.get('https://api.example.com/data')
-# df = pd.DataFrame(response.json())
+# Example: Fetch Netsuite Gateway exports count
+SERVICE_ACCOUNT = 'test-netsuite-gateway@netsuite-gateway-prod.iam.gserviceaccount.com'
+AUDIENCE = 'http://netsuite-gateway-core'
 
-# Example: Query a gRPC service
-# import grpc
-# from myservice_pb2_grpc import MyServiceStub
-# channel = grpc.insecure_channel('localhost:50051')
-# stub = MyServiceStub(channel)
-# response = stub.GetData(request)
-# df = pd.DataFrame([dict(item) for item in response.items])
+# Get identity token
+token = subprocess.run(
+    ['gcloud', 'auth', 'print-identity-token',
+     f'--impersonate-service-account={SERVICE_ACCOUNT}',
+     f'--audiences={AUDIENCE}'],
+    capture_output=True, text=True
+).stdout.strip()
 
-# Return a DataFrame
-df = pd.DataFrame({
-    'metric': ['Value 1', 'Value 2', 'Value 3'],
-    'count': [100, 200, 150]
-})
+# Discover endpoint
+discovery = subprocess.run(
+    ['dig', '+short', 'SRV', '_grpc._tcp.netsuite-gateway-core.spotify.net'],
+    capture_output=True, text=True
+).stdout.strip()
+parts = discovery.split()
+endpoint = f"{parts[3].rstrip('.')}:{parts[2]}" if len(parts) >= 4 else 'netsuite-gateway-core.spotify.net:443'
 
-# The last expression should be the DataFrame
-df`
+# Fetch first page of exports
+cmd = f'grpcurl -H "authorization: Bearer {token}" -d \\'{"page_size": 100}\\' {endpoint} spotify.netsuite.gateway.v1.NetsuiteGateway/ListExports'
+result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+data = json.loads(result.stdout)
+
+# Convert to DataFrame
+df = pd.DataFrame(data.get('exports', []))
+
+# Assign result to df variable (required)`
 
 const SOURCE_TYPES = [
   { id: 'lightdash', name: 'Lightdash', icon: BarChart3, description: 'Embed a Lightdash dashboard or chart' },
@@ -564,6 +575,7 @@ function SourceCard({ source, onEdit, onDelete }) {
   const Icon = typeInfo.icon
   const isLightdash = source.type === 'lightdash'
   const isBigQuery = source.type === 'bigquery'
+  const isPython = source.type === 'python'
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -608,6 +620,43 @@ function SourceCard({ source, onEdit, onDelete }) {
       if (data.columns.length >= 2) {
         const stringCol = data.columns.find(c => data.columnTypes[c] === 'string' || data.columnTypes[c] === 'date')
         const numberCol = data.columns.find(c => data.columnTypes[c] === 'number')
+        setXColumn(stringCol || data.columns[0])
+        setYColumn(numberCol || data.columns[1])
+      }
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const runPython = async () => {
+    if (!source.config?.code) return
+
+    setLoading(true)
+    setError(null)
+
+    try {
+      const response = await fetch('/api/metrics/python', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: source.config.code
+        })
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Python execution failed')
+      }
+
+      setResults(data)
+
+      // Auto-select columns for chart
+      if (data.columns && data.columns.length >= 2) {
+        const stringCol = data.columns.find(c => data.columnTypes?.[c] === 'string' || data.columnTypes?.[c] === 'date')
+        const numberCol = data.columns.find(c => data.columnTypes?.[c] === 'number')
         setXColumn(stringCol || data.columns[0])
         setYColumn(numberCol || data.columns[1])
       }
@@ -736,17 +785,24 @@ function SourceCard({ source, onEdit, onDelete }) {
             <p>Dashboard not loading? <a href={source.config.url} target="_blank" rel="noopener noreferrer">Open in Lightdash</a></p>
           </div>
         </div>
-      ) : isBigQuery ? (
+      ) : (isBigQuery || isPython) ? (
         <>
           {!results && (
             <div className="source-card-config">
-              <div className="config-row">
-                <span className="config-label">Project:</span>
-                <span className="config-value">{source.config?.project || 'Default'}</span>
-              </div>
-              {source.config?.query && (
+              {isBigQuery && (
+                <div className="config-row">
+                  <span className="config-label">Project:</span>
+                  <span className="config-value">{source.config?.project || 'Default'}</span>
+                </div>
+              )}
+              {isBigQuery && source.config?.query && (
                 <div className="config-row">
                   <code className="config-query">{source.config.query.substring(0, 100)}{source.config.query.length > 100 ? '...' : ''}</code>
+                </div>
+              )}
+              {isPython && source.config?.code && (
+                <div className="config-row">
+                  <code className="config-query">{source.config.code.split('\n').filter(l => !l.startsWith('#') && l.trim()).slice(0, 3).join('\n')}</code>
                 </div>
               )}
             </div>
@@ -759,7 +815,7 @@ function SourceCard({ source, onEdit, onDelete }) {
             </div>
           )}
 
-          {results && (
+          {results && results.rows && (
             <div className="source-results">
               <div className="results-toolbar">
                 <div className="results-info">
@@ -776,7 +832,7 @@ function SourceCard({ source, onEdit, onDelete }) {
                     <TrendingUp size={16} />
                   </button>
                 </div>
-                {viewMode !== 'table' && results.columns.length >= 2 && (
+                {viewMode !== 'table' && results.columns && results.columns.length >= 2 && (
                   <div className="column-selectors">
                     <select value={xColumn || ''} onChange={e => setXColumn(e.target.value)}>
                       {results.columns.map(col => (
@@ -798,33 +854,29 @@ function SourceCard({ source, onEdit, onDelete }) {
             </div>
           )}
 
+          {results && !results.rows && (
+            <div className="source-card-config">
+              <div className="config-row">
+                <pre className="config-query" style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(results.data || results.value, null, 2)}</pre>
+              </div>
+            </div>
+          )}
+
           <div className="source-card-footer">
             <button
               className="btn-primary btn-small"
-              onClick={runQuery}
-              disabled={loading || !source.config?.query}
+              onClick={isBigQuery ? runQuery : runPython}
+              disabled={loading || (isBigQuery && !source.config?.query) || (isPython && !source.config?.code)}
             >
               {loading ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
-              {loading ? 'Running...' : results ? 'Refresh' : 'Run Query'}
+              {loading ? 'Running...' : results ? 'Refresh' : 'Run'}
             </button>
           </div>
         </>
       ) : (
-        <>
-          <div className="source-card-config">
-            {source.type === 'python' && source.config?.code && (
-              <div className="config-row">
-                <code className="config-query">{source.config.code.split('\n').filter(l => !l.startsWith('#') && l.trim()).slice(0, 3).join('\n')}</code>
-              </div>
-            )}
-          </div>
-          <div className="source-card-footer">
-            <button className="btn-secondary btn-small" disabled>
-              <Play size={14} />
-              Run (Coming Soon)
-            </button>
-          </div>
-        </>
+        <div className="source-card-config">
+          <p className="text-muted">Unknown source type</p>
+        </div>
       )}
     </div>
   )

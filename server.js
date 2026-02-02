@@ -2961,6 +2961,109 @@ app.post('/api/metrics/bigquery', async (req, res) => {
   }
 });
 
+// Python Code Execution API
+app.post('/api/metrics/python', async (req, res) => {
+  try {
+    const { code } = req.body;
+
+    if (!code) {
+      return res.status(400).json({ error: 'Code is required' });
+    }
+
+    // Wrap user code to output DataFrame as JSON
+    // User code should assign result to 'df' variable
+    const wrappedCode = `
+import pandas as pd
+import json
+import sys
+
+# User code - assign your result to 'df'
+${code}
+
+# Output result as JSON
+if 'df' in dir() and isinstance(df, pd.DataFrame):
+    # Limit to 1000 rows for performance
+    output_df = df.head(1000)
+    print(json.dumps({
+        'rows': output_df.to_dict(orient='records'),
+        'columns': list(output_df.columns),
+        'totalRows': len(df),
+        'truncated': len(df) > 1000
+    }))
+elif 'result' in dir():
+    if isinstance(result, pd.DataFrame):
+        output_df = result.head(1000)
+        print(json.dumps({
+            'rows': output_df.to_dict(orient='records'),
+            'columns': list(output_df.columns),
+            'totalRows': len(result),
+            'truncated': len(result) > 1000
+        }))
+    elif isinstance(result, (list, dict)):
+        print(json.dumps({'data': result}))
+    else:
+        print(json.dumps({'value': str(result)}))
+else:
+    print(json.dumps({'error': 'No df or result variable found. Assign your DataFrame to df.'}))
+`;
+
+    // Write to temp file
+    const tempFile = path.join('/tmp', `pm-os-python-${Date.now()}.py`);
+    await fs.writeFile(tempFile, wrappedCode, 'utf-8');
+
+    // Execute Python
+    const { execSync } = require('child_process');
+    try {
+      const output = execSync(`python3 "${tempFile}"`, {
+        encoding: 'utf-8',
+        timeout: 60000, // 60 second timeout
+        maxBuffer: 50 * 1024 * 1024, // 50MB buffer
+        env: {
+          ...process.env,
+          PYTHONUNBUFFERED: '1'
+        }
+      });
+
+      // Clean up temp file
+      await fs.unlink(tempFile).catch(() => {});
+
+      // Parse JSON output
+      const result = JSON.parse(output.trim());
+
+      // Detect column types if we have rows
+      const columnTypes = {};
+      if (result.rows && result.rows.length > 0 && result.columns) {
+        for (const col of result.columns) {
+          const sample = result.rows[0][col];
+          if (typeof sample === 'number') {
+            columnTypes[col] = 'number';
+          } else if (sample instanceof Date || (typeof sample === 'string' && /^\d{4}-\d{2}-\d{2}/.test(sample))) {
+            columnTypes[col] = 'date';
+          } else {
+            columnTypes[col] = 'string';
+          }
+        }
+      }
+
+      res.json({
+        ...result,
+        columnTypes,
+        truncated: result.totalRows > 1000
+      });
+    } catch (execError) {
+      // Clean up temp file on error
+      await fs.unlink(tempFile).catch(() => {});
+
+      // Extract Python error message
+      const stderr = execError.stderr || execError.message;
+      throw new Error(stderr);
+    }
+  } catch (error) {
+    console.error('Python execution error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Sent Messages Tracking API
 // Record a sent message
 app.post('/api/messages/record', async (req, res) => {
