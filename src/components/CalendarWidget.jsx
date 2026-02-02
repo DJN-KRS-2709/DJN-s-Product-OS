@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Calendar, Clock, Video, ExternalLink } from 'lucide-react'
+import { Calendar, Clock, Video, ExternalLink, Sparkles } from 'lucide-react'
 
 function CalendarWidget({ refreshKey, currentUser }) {
   const [authStatus, setAuthStatus] = useState({ authenticated: false, loading: true })
@@ -52,6 +52,39 @@ function CalendarWidget({ refreshKey, currentUser }) {
     if (!dateTime) return ''
     const date = new Date(dateTime)
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  }
+
+  const handlePrepare = (meeting) => {
+    const startTime = new Date(meeting.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const meetingDate = new Date(meeting.start).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
+
+    const attendeesList = meeting.attendees?.length > 0
+      ? `\nAttendees: ${meeting.attendees.map(a => a.email || a.displayName || a).join(', ')}`
+      : ''
+
+    const description = meeting.description
+      ? `\nDescription: ${meeting.description.substring(0, 500)}${meeting.description.length > 500 ? '...' : ''}`
+      : ''
+
+    const prompt = `Help me prepare for this meeting:
+
+**${meeting.summary || 'Meeting'}**
+Date: ${meetingDate} at ${startTime}${attendeesList}${description}
+
+Please help me:
+1. Identify key topics to discuss based on the meeting title and context
+2. Suggest 2-3 questions I should ask or be prepared to answer
+3. Note any preparation I should do beforehand
+4. Draft a brief opening or agenda if this is a meeting I'm leading
+
+Consider my role as a PM in Financial Engineering at Spotify.`
+
+    window.dispatchEvent(new CustomEvent('open-claude-task', {
+      detail: {
+        task: { title: meeting.summary || 'Meeting Prep' },
+        prompt
+      }
+    }))
   }
 
   // Filter out meetings that have already ended and all-day events
@@ -132,18 +165,31 @@ function CalendarWidget({ refreshKey, currentUser }) {
                   )}
                 </div>
                 <div className="meeting-title">{meeting.summary || 'No title'}</div>
-                {meeting.hangoutLink && (
-                  <a
-                    href={meeting.hangoutLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                <div className="meeting-actions">
+                  <button
                     className="meeting-link"
-                    onClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handlePrepare(meeting)
+                    }}
+                    title="Prepare for this meeting with Claude"
                   >
-                    <Video size={12} />
-                    Join
-                  </a>
-                )}
+                    <Sparkles size={12} />
+                    Prepare
+                  </button>
+                  {meeting.hangoutLink && (
+                    <a
+                      href={meeting.hangoutLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="meeting-link primary"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Video size={12} />
+                      Join
+                    </a>
+                  )}
+                </div>
               </div>
             ))}
             {upcomingMeetings.length > 5 && (

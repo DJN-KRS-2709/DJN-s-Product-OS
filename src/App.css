@@ -619,6 +619,19 @@ a.nav-item {
   margin-bottom: 8px;
 }
 
+.task-card-owner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--accent-blue);
+  margin-bottom: 4px;
+}
+
+.task-card-owner svg {
+  opacity: 0.7;
+}
+
 .task-card-domain {
   font-size: 11px;
   color: var(--accent-purple);
@@ -795,6 +808,17 @@ a.nav-item {
 
 .btn:active {
   transform: scale(0.98);
+}
+
+.btn.active {
+  background: var(--accent-blue);
+  color: white;
+  border-color: var(--accent-blue);
+}
+
+.btn.active:hover {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
 }
 
 .btn:focus-visible {
@@ -1129,6 +1153,33 @@ a.nav-item {
 }
 
 .meeting-link:hover {
+  background: rgba(63, 185, 80, 0.2);
+}
+
+.meeting-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.meeting-actions .meeting-link {
+  margin-top: 0;
+  border: none;
+  cursor: pointer;
+  background: rgba(136, 136, 136, 0.1);
+  color: var(--text-secondary);
+}
+
+.meeting-actions .meeting-link:hover {
+  background: rgba(136, 136, 136, 0.2);
+}
+
+.meeting-actions .meeting-link.primary {
+  background: rgba(63, 185, 80, 0.1);
+  color: var(--accent-green);
+}
+
+.meeting-actions .meeting-link.primary:hover {
   background: rgba(63, 185, 80, 0.2);
 }
 

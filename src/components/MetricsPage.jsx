@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
-import { BarChart3, RefreshCw, AlertCircle, Loader2, CheckCircle, XCircle, Clock, Filter, FileCode, Plus, Trash2, Package, X, Database, Settings, Play, Table, TrendingUp, Pencil, Check, Target } from 'lucide-react'
+import { BarChart3, RefreshCw, AlertCircle, Loader2, CheckCircle, XCircle, Clock, Filter, FileCode, Plus, Trash2, Package, X, Database, Settings, Play, Table, TrendingUp, Pencil, Check, Target, AlertTriangle } from 'lucide-react'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import NotebookViewer from './NotebookViewer'
+import PythonEditor, { validatePythonCode, normalizeIndentation } from './PythonEditor'
 
 // Built-in Netsuite Gateway product
 const NETSUITE_PRODUCT = {
@@ -882,6 +883,30 @@ function SourceCard({ source, onEdit, onDelete }) {
   )
 }
 
+function PythonValidation({ code }) {
+  const errors = validatePythonCode(code || '')
+
+  if (errors.length === 0) return null
+
+  return (
+    <div className="python-validation">
+      {errors.map((error, i) => (
+        <div key={i} className={`validation-message ${error.severity || 'error'}`}>
+          {error.severity === 'warning' ? (
+            <AlertTriangle size={14} />
+          ) : (
+            <AlertCircle size={14} />
+          )}
+          <span>
+            {error.line > 0 && <strong>Line {error.line}: </strong>}
+            {error.message}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function SourceConfigModal({ source, onClose, onSave }) {
   const [name, setName] = useState(source?.name || '')
   const [type, setType] = useState(source?.type || 'lightdash')
@@ -890,7 +915,11 @@ function SourceConfigModal({ source, onClose, onSave }) {
   const handleSubmit = (e) => {
     e.preventDefault()
     if (name.trim()) {
-      onSave({ name: name.trim(), type, config })
+      // Normalize Python code indentation before saving
+      const finalConfig = type === 'python' && config.code
+        ? { ...config, code: normalizeIndentation(config.code) }
+        : config
+      onSave({ name: name.trim(), type, config: finalConfig })
     }
   }
 
@@ -1003,16 +1032,14 @@ function SourceConfigModal({ source, onClose, onSave }) {
               <>
                 <div className="form-field">
                   <label htmlFor="python-code">Python Code</label>
-                  <textarea
-                    id="python-code"
+                  <PythonEditor
                     value={config.code || PYTHON_TEMPLATE}
-                    onChange={e => updateConfig('code', e.target.value)}
-                    rows={12}
-                    className="code-textarea"
-                    spellCheck={false}
+                    onChange={(code) => updateConfig('code', code)}
+                    height={300}
                   />
+                  <PythonValidation code={config.code || PYTHON_TEMPLATE} />
                   <p className="form-help">
-                    Write Python code that returns a pandas DataFrame. You have access to <code>requests</code>, <code>grpc</code>, <code>pandas</code>, and <code>google.cloud.bigquery</code>.
+                    Write Python code that assigns a pandas DataFrame to <code>df</code>. You have access to <code>requests</code>, <code>subprocess</code>, <code>pandas</code>, and <code>json</code>.
                   </p>
                 </div>
               </>
@@ -2238,6 +2265,46 @@ const styles = `
 .product-goal-selector select:focus {
   outline: none;
   border-color: var(--accent-color);
+}
+
+/* Python Validation */
+.python-validation {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.validation-message {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.validation-message.error {
+  background: rgba(231, 76, 60, 0.15);
+  color: #e74c3c;
+}
+
+.validation-message.warning {
+  background: rgba(241, 196, 15, 0.15);
+  color: #f1c40f;
+}
+
+.validation-message svg {
+  flex-shrink: 0;
+}
+
+/* Python Editor */
+.python-editor {
+  font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+}
+
+.python-editor .cm-editor {
+  font-size: 13px;
 }
 `
 

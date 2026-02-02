@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Play, Clock, AlertOctagon, CheckCircle, Save, GripVertical } from 'lucide-react'
+import { Play, Clock, AlertOctagon, CheckCircle, Save, GripVertical, User, Filter } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -22,6 +22,12 @@ function TaskCard({ task, isDragging, onClick }) {
         <GripVertical size={14} className="drag-handle" />
         <div className="task-card-title">{task.title}</div>
       </div>
+      {task.owner && (
+        <div className="task-card-owner">
+          <User size={12} />
+          {task.owner}
+        </div>
+      )}
       {task.domain && <div className="task-card-domain">{task.domain}</div>}
       {task.context && <div className="task-card-context">{task.context}</div>}
       {task.outcome && <div className="task-card-context">{task.outcome}</div>}
@@ -96,13 +102,35 @@ function DroppableColumn({ id, title, icon: Icon, color, tasks, children }) {
   )
 }
 
-function TaskBoard({ refreshKey }) {
+function TaskBoard({ refreshKey, currentUser }) {
   const [content, setContent] = useState('')
   const [tasks, setTasks] = useState({ inProgress: [], upNext: [], blocked: [], done: [], parkingLot: [] })
   const [editing, setEditing] = useState(false)
   const [editContent, setEditContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [activeTask, setActiveTask] = useState(null)
+  const [showMyTasks, setShowMyTasks] = useState(false)
+
+  // Filter tasks by current user if "My Tasks" is enabled
+  const filterTasks = (taskList) => {
+    if (!showMyTasks || !currentUser) return taskList
+    const userLower = currentUser.toLowerCase()
+    return taskList.filter(task => {
+      if (!task.owner) return false
+      const ownerLower = task.owner.toLowerCase()
+      // Match if owner contains username OR username contains owner
+      // This handles "jamals" matching "Jamal" and vice versa
+      return ownerLower.includes(userLower) || userLower.includes(ownerLower)
+    })
+  }
+
+  const filteredTasks = {
+    inProgress: filterTasks(tasks.inProgress),
+    upNext: filterTasks(tasks.upNext),
+    blocked: filterTasks(tasks.blocked),
+    done: filterTasks(tasks.done),
+    parkingLot: filterTasks(tasks.parkingLot)
+  }
 
   const handleTaskClick = (task) => {
     // Build a prompt for Claude based on the task
@@ -412,6 +440,14 @@ What should I focus on first?`
       <header className="content-header">
         <h2>Task Board</h2>
         <div className="toolbar-actions">
+          <button
+            className={`btn ${showMyTasks ? 'active' : ''}`}
+            onClick={() => setShowMyTasks(!showMyTasks)}
+            title={showMyTasks ? 'Show all tasks' : 'Show my tasks only'}
+          >
+            <Filter size={14} />
+            {showMyTasks ? 'My Tasks' : 'All Tasks'}
+          </button>
           <button className="btn" onClick={handleEdit}>
             Edit Tasks
           </button>
@@ -432,9 +468,9 @@ What should I focus on first?`
                 title={col.title}
                 icon={col.icon}
                 color={col.color}
-                tasks={tasks[col.key]}
+                tasks={filteredTasks[col.key]}
               >
-                {tasks[col.key].map((task) => (
+                {filteredTasks[col.key].map((task) => (
                   <DraggableTask key={task.id} id={task.id} task={task} onTaskClick={handleTaskClick} />
                 ))}
               </DroppableColumn>

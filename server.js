@@ -2972,40 +2972,39 @@ app.post('/api/metrics/python', async (req, res) => {
 
     // Wrap user code to output DataFrame as JSON
     // User code should assign result to 'df' variable
-    const wrappedCode = `
-import pandas as pd
-import json
-import sys
-
-# User code - assign your result to 'df'
-${code}
-
-# Output result as JSON
-if 'df' in dir() and isinstance(df, pd.DataFrame):
-    # Limit to 1000 rows for performance
-    output_df = df.head(1000)
-    print(json.dumps({
-        'rows': output_df.to_dict(orient='records'),
-        'columns': list(output_df.columns),
-        'totalRows': len(df),
-        'truncated': len(df) > 1000
-    }))
-elif 'result' in dir():
-    if isinstance(result, pd.DataFrame):
-        output_df = result.head(1000)
-        print(json.dumps({
-            'rows': output_df.to_dict(orient='records'),
-            'columns': list(output_df.columns),
-            'totalRows': len(result),
-            'truncated': len(result) > 1000
-        }))
-    elif isinstance(result, (list, dict)):
-        print(json.dumps({'data': result}))
-    else:
-        print(json.dumps({'value': str(result)}))
-else:
-    print(json.dumps({'error': 'No df or result variable found. Assign your DataFrame to df.'}))
-`;
+    const wrappedCode = [
+      'import pandas as pd',
+      'import json',
+      'import sys',
+      '',
+      '# User code - assign your result to df',
+      code,
+      '',
+      '# Output result as JSON',
+      'if "df" in dir() and isinstance(df, pd.DataFrame):',
+      '    output_df = df.head(1000)',
+      '    print(json.dumps({',
+      '        "rows": output_df.to_dict(orient="records"),',
+      '        "columns": list(output_df.columns),',
+      '        "totalRows": len(df),',
+      '        "truncated": len(df) > 1000',
+      '    }))',
+      'elif "result" in dir():',
+      '    if isinstance(result, pd.DataFrame):',
+      '        output_df = result.head(1000)',
+      '        print(json.dumps({',
+      '            "rows": output_df.to_dict(orient="records"),',
+      '            "columns": list(output_df.columns),',
+      '            "totalRows": len(result),',
+      '            "truncated": len(result) > 1000',
+      '        }))',
+      '    elif isinstance(result, (list, dict)):',
+      '        print(json.dumps({"data": result}))',
+      '    else:',
+      '        print(json.dumps({"value": str(result)}))',
+      'else:',
+      '    print(json.dumps({"error": "No df or result variable found. Assign your DataFrame to df."}))'
+    ].join('\n');
 
     // Write to temp file
     const tempFile = path.join('/tmp', `pm-os-python-${Date.now()}.py`);
