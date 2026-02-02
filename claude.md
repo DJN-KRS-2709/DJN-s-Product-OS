@@ -708,7 +708,7 @@ curl -s -X POST \
       "project": {"key": "FTI"},
       "summary": "[Bet Name]: [Short description]",
       "description": {<ADF document>},
-      "issuetype": {"name": "Story"}
+      "issuetype": {"name": "Epic"}
     }
   }' \
   "https://spotify.atlassian.net/rest/api/3/issue"
