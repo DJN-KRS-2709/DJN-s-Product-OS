@@ -626,17 +626,20 @@ domains/[domain-name]/
    - `evidence.md` - Supporting/contradicting evidence, data, research, experiments
    - `decision_log.md` - Decision tracking template
    - `status.md` - Current status, milestones, blockers, learnings
-3. **Create a Jira ticket** in the FTI project:
-   - Use the Jira REST API to create a Story in the FTI project
-   - Summary: `[Bet Name]: [Short description from problem frame]`
-   - Description: Include problem statement, why it matters, and current status
-   - Assign to me (account ID: `617efbb62097220071771971`)
-   - Update the `status.md` file with the Jira ticket number (e.g., `**Jira Ticket:** FTI-XXX`)
-4. **Create Groove items** (Initiative and DoD):
-   - Use the Work Graph GraphQL API to create an Initiative
-   - Create a DoD linked to the Initiative
-   - Update the `status.md` file with the Groove IDs (e.g., `**Groove Initiative:** [id]`)
+3. **Create Groove items** (DoD and Epic):
+   - Create a **DoD** under INIT-816 using the Work Graph GraphQL API
+   - Create an **Epic** under the DoD (this syncs automatically to Jira FTI project)
+   - The Epic's `jiraIssueKey` is your FTI ticket number
+   - Update the `status.md` file with the Groove IDs:
+     ```markdown
+     **Groove DoD:** DOD-XXXX
+     **Groove Epic:** EPIC-XXXX
+     **Jira Epic:** FTI-XXX (auto-synced)
+     **Parent Initiative:** INIT-816
+     ```
    - See "Groove Integration" section below for API details
+
+**Note:** Do NOT create Jira tickets manually. Epics created in Groove under the "FinE - Product" org automatically sync to the FTI Jira project.
 
 ### Template Files Reference
 
@@ -676,7 +679,7 @@ This applies to:
 
 ## Jira Integration
 
-You have access to Jira via the REST API for tracking bets and progress.
+Jira is used for tracking bets and progress. **Epics are created via Groove sync**, not manually in Jira.
 
 ### Configuration
 
@@ -685,76 +688,39 @@ You have access to Jira via the REST API for tracking bets and progress.
 - **Default assignee account ID:** `617efbb62097220071771971` (Jamal)
 - **Credentials:** Load `JIRA_EMAIL` and `JIRA_API_TOKEN` from `/Users/jamals/workspace/ui/.env.local`
 
-### When to Create Jira Tickets
+### How Epics Are Created
 
-**Always create a Jira ticket when:**
-- Scaffolding a new active bet
-- A bet moves from parking lot to active
+**Epics sync automatically from Groove to Jira:**
+1. Create an Epic in Groove under the "FinE - Product" org
+2. The Epic automatically syncs to the FTI Jira project
+3. The `jiraIssueKey` (e.g., `FTI-XXX`) appears in the Groove Epic
 
-**Do NOT create tickets for:**
-- Parking lot ideas (not yet committed)
-- Killed ideas
+**Do NOT create Epics manually in Jira** for work tracked in Groove.
 
-### How to Create Tickets
+### When to Use Jira REST API Directly
 
-Use the Jira REST API v3:
+Use the Jira API for:
+- Creating **subtasks** under synced Epics
+- Updating Epic status or fields
+- Adding comments or attachments
+- Querying Epic details
+
+### Creating Subtasks
+
+When breaking down a bet into implementation tasks, create them as **subtasks** of the synced Epic:
 
 ```bash
+source /Users/jamals/workspace/ui/.env.local
+
 curl -s -X POST \
-  -H "Authorization: Basic $(echo -n '$JIRA_EMAIL:$JIRA_API_TOKEN' | base64)" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "fields": {
-      "project": {"key": "FTI"},
-      "summary": "[Bet Name]: [Short description]",
-      "description": {<ADF document>},
-      "issuetype": {"name": "Epic"}
-    }
-  }' \
-  "https://spotify.atlassian.net/rest/api/3/issue"
-```
-
-After creating, assign to me:
-
-```bash
-curl -s -X PUT \
-  -H "Authorization: Basic $(echo -n '$JIRA_EMAIL:$JIRA_API_TOKEN' | base64)" \
-  -H "Content-Type: application/json" \
-  -d '{"accountId": "617efbb62097220071771971"}' \
-  "https://spotify.atlassian.net/rest/api/3/issue/FTI-XXX/assignee"
-```
-
-### Linking Tickets to Bets
-
-Always update the bet's `status.md` with the Jira ticket:
-
-```markdown
-**Jira Ticket:** FTI-XXX
-```
-
-This enables the `/report` skill to post progress updates to the correct ticket.
-
-### Creating Tasks as Subtasks
-
-When creating tasks for a bet, create them as **subtasks** of the bet's parent Jira ticket.
-
-**When to create subtasks:**
-- Breaking down a bet into implementation tasks
-- Tracking specific deliverables within a bet
-- Any work item that belongs to an active bet
-
-**How to create subtasks:**
-
-```bash
-curl -s -X POST \
-  -H "Authorization: Basic $(echo -n '$JIRA_EMAIL:$JIRA_API_TOKEN' | base64)" \
+  -H "Authorization: Basic $(echo -n "$JIRA_EMAIL:$JIRA_API_TOKEN" | base64)" \
   -H "Content-Type: application/json" \
   -d '{
     "fields": {
       "project": {"key": "FTI"},
       "parent": {"key": "FTI-XXX"},
       "summary": "[Task description]",
-      "description": {<ADF document>},
+      "description": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "[Details]"}]}]},
       "issuetype": {"name": "Sub-task"}
     }
   }' \
@@ -762,22 +728,52 @@ curl -s -X POST \
 ```
 
 **Guidelines:**
-- Always look up the parent ticket from the bet's `status.md` before creating subtasks
+- Get the parent Epic key (`FTI-XXX`) from the bet's `status.md` or Groove Epic
 - Use clear, actionable task summaries
-- Assign subtasks to the appropriate owner
 - Keep subtasks granular (1-3 days of work ideally)
+
+### Linking Tickets to Bets
+
+Update the bet's `status.md` with the synced Jira ticket:
+
+```markdown
+**Groove Epic:** EPIC-XXXX
+**Jira Epic:** FTI-XXX (auto-synced from Groove)
+```
+
+This enables the `/report` skill to post progress updates to the correct ticket.
 
 ---
 
 ## Groove Integration (Work Graph API)
 
-You have access to Spotify's Work Graph (Groove) via a GraphQL API for tracking initiatives and definitions of done (DoDs).
+You have access to Spotify's Work Graph (Groove) via a GraphQL API for tracking initiatives, definitions of done (DoDs), and epics.
+
+**Important**: Groove is now the primary (and only) tool for strategic planning at Spotify. Jira Align was deprecated as of Fall Launch 2025.
 
 ### Configuration
 
 - **API Endpoint:** `https://work-graph-internal.spotify.net/graphql`
 - **Authentication:** Service account impersonation
 - **Service Account:** `fine-project@fine-pm-em-staff.iam.gserviceaccount.com`
+- **FinE Org ID:** Look up "FinE - Product" in Groove (connected to FTI Jira project)
+
+### Work Item Hierarchy
+
+```
+Initiative (strategic investment, 6 months)
+└── Definition of Done (capability/deliverable, 4 weeks - 6 months)
+    └── Epic (chunk of work, 4-12 weeks) ← Syncs to Jira automatically
+```
+
+### Jira ↔ Groove Sync
+
+**Epics sync automatically between Groove and Jira Cloud** if the org is connected via bandmanager:
+- Epics created in Groove → automatically appear in Jira Cloud (FTI project)
+- Epics created in Jira Cloud → automatically appear in Groove
+- Status changes sync bidirectionally
+
+**The "FinE - Product" org is connected to the FTI Jira project**, so any Epic created under this org will appear on the FTI board.
 
 ### How to Query Groove
 
@@ -795,55 +791,36 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
   -d '{"query": "{ initiatives(first: 10) { edges { node { id title status } } } }"}'
 ```
 
-### Available Queries
+### Key Queries
 
-Key queries for PM work:
 - `initiatives` / `initiative` - Strategic initiatives
 - `definitionsOfDone` / `definitionOfDone` - DoDs (capabilities)
-- `epics` / `epic` - Features/epics
-- `tasks` - Task tracking
-- `organizationUnits` - Org structure
+- `epics` / `epic` - Features/epics (sync to Jira)
+- `organizationUnits` - Org structure (find org IDs here)
 - `queryAllPeriods` - Planning periods
 
-### Groove Terminology Mapping
+### Groove Terminology
 
-| Groove / Work Graph | Jira Align |
-|---------------------|------------|
-| Initiative | Epic |
-| DoD (Definition of Done) | Capability |
-| Epic | Feature |
-| Period | Release |
-| PA (Product Area) | Program |
+| Groove | Purpose |
+|--------|---------|
+| Initiative | Top-level strategic investment (6 months) |
+| DoD (Definition of Done) | Capability/deliverable under an Initiative |
+| Epic | Chunk of work under a DoD (syncs to Jira) |
+| Period | Planning period (e.g., "2026 Spring Launch") |
 
-### When to Create Groove Items
+### When to Create Work Items
 
-**Always create in Groove when:**
-- Scaffolding a new active bet → Create an **Initiative** and **DoD**
-- A bet moves from parking lot to active
+**For new bets/enhancements:**
+1. Create a **DoD** under the parent initiative (INIT-816 for FinE enhancements)
+2. Create **Epics** under the DoD for specific work chunks
+3. Epics automatically sync to Jira Cloud (FTI project)
 
-### Creating an Initiative
-
-```bash
-TOKEN=$(gcloud auth print-access-token \
-  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
-
-curl -s -X POST https://work-graph-internal.spotify.net/graphql \
-  -H "spotify-service-identity: $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "mutation CreateInitiative($input: CreateInitiativeInput!) { createInitiative(input: $input) { initiative { id title } } }",
-    "variables": {
-      "input": {
-        "title": "[Bet Name]",
-        "description": "[Problem statement from problem_frame.md]",
-        "status": "DRAFT"
-      }
-    }
-  }'
-```
+**You do NOT need to create Jira Epics separately** — they are created via the Groove sync.
 
 ### Creating a Definition of Done (DoD)
 
+All required fields must be provided:
+
 ```bash
 TOKEN=$(gcloud auth print-access-token \
   --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
@@ -852,32 +829,116 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
   -H "spotify-service-identity: $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation CreateDefinitionOfDone($input: CreateDefinitionOfDoneInput!) { createDefinitionOfDone(input: $input) { definitionOfDone { id title } } }",
+    "query": "mutation CreateDod($input: DefinitionOfDoneCreate!) { createDefinitionOfDone(definitionOfDone: $input) { id title } }",
     "variables": {
       "input": {
-        "title": "[Bet Name]: MVP",
-        "description": "[Success criteria from hypothesis.md]",
-        "initiativeId": "[initiative-id-from-above]"
+        "title": "[Bet Name]: [Short description]",
+        "description": "[Success criteria - what does done look like?]",
+        "ownerEmail": "jamals@spotify.com",
+        "orgId": "[FinE - Product org ID]",
+        "initiativeId": "INIT-816",
+        "priority": "must",
+        "status": "IN_PLANNING"
       }
     }
   }'
 ```
 
-### Linking Groove Items to Bets
+**Required fields:**
+- `title` - Short descriptive name
+- `description` - Success criteria
+- `ownerEmail` - Owner's email
+- `orgId` - Organization ID (use FinE - Product)
+- `initiativeId` - Parent initiative (INIT-816 for FinE)
 
-Always update the bet's `status.md` with Groove IDs:
+**Optional fields:**
+- `priority` - `must`, `should`, `could`, or `NO_DOD_PRIORITY`
+- `status` - `IN_PLANNING`, `UNCOMMITTED`, `COMMITTED`, `IN_PROGRESS`, `CANCELLED`, `COMPLETED`
+- `startDate`, `dueDate` - ISO date format
+
+### Creating an Epic (Syncs to Jira)
+
+Create Epics under a DoD. They will automatically sync to the FTI Jira project:
+
+```bash
+TOKEN=$(gcloud auth print-access-token \
+  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
+
+curl -s -X POST https://work-graph-internal.spotify.net/graphql \
+  -H "spotify-service-identity: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "mutation CreateEpic($input: EpicCreate!) { createEpic(epic: $input) { id title jiraIssueKey } }",
+    "variables": {
+      "input": {
+        "title": "[Epic Name]",
+        "description": "[What needs to be done]",
+        "definitionOfDoneId": "[DoD ID from above]",
+        "ownerEmail": "jamals@spotify.com",
+        "orgId": "[FinE - Product org ID]",
+        "status": "BACKLOG"
+      }
+    }
+  }'
+```
+
+The response includes `jiraIssueKey` (e.g., `FTI-XXX`) once sync completes.
+
+**Required fields:**
+- `title` - Epic name
+- `definitionOfDoneId` - Parent DoD
+
+**Optional fields:**
+- `description` - Details
+- `ownerEmail` - Owner
+- `orgId` - Organization (determines which Jira project it syncs to)
+- `status` - `BACKLOG`, `IN_PROGRESS`, `DONE`, `CANCELLED`
+- `startDate`, `dueDate` - ISO date format
+
+### Creating an Initiative (Rarely Needed)
+
+Only create new Initiatives for major strategic bets. Most work should go under existing initiatives.
+
+```bash
+TOKEN=$(gcloud auth print-access-token \
+  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
+
+curl -s -X POST https://work-graph-internal.spotify.net/graphql \
+  -H "spotify-service-identity: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "mutation CreateInit($input: InitiativeCreate!) { createInitiative(initiative: $input) { id title } }",
+    "variables": {
+      "input": {
+        "title": "[Initiative Name]",
+        "description": "[Strategic context and goals]",
+        "ownerEmail": "jamals@spotify.com",
+        "orgId": "[FinE - Product org ID]",
+        "priority": "P2",
+        "status": "IN_PLANNING"
+      }
+    }
+  }'
+```
+
+**Required fields:**
+- `title`, `description`, `ownerEmail`, `orgId`, `priority`
+
+### Linking Work Items to Bets
+
+Update the bet's `status.md` with Groove IDs:
 
 ```markdown
-**Jira Ticket:** FTI-XXX
-**Groove Initiative:** [initiative-id]
-**Groove DoD:** [dod-id]
+**Groove DoD:** DOD-XXXX
+**Groove Epic:** EPIC-XXXX (synced as FTI-XXX in Jira)
+**Parent Initiative:** INIT-816
 ```
 
 ---
 
 ## Creating Enhancements (New Features/Capabilities)
 
-When adding a new enhancement or capability to FinE, create linked items in both Jira and Groove.
+When adding a new enhancement or capability to FinE, create work items in Groove. They will sync to Jira automatically.
 
 ### Parent Initiative
 
@@ -886,31 +947,12 @@ All FinE enhancements belong under the parent initiative:
 
 ### Workflow for New Enhancements
 
-1. **Create a Jira Epic** in the FTI project
-2. **Create a Groove DoD** under INIT-816
-3. **Link them together** in the bet's `status.md`
+1. **Create a DoD** under INIT-816 in Groove
+2. **Create Epics** under the DoD for specific work chunks
+3. Epics automatically sync to FTI Jira project
+4. **Update status.md** with the Groove IDs
 
-### Step 1: Create Jira Epic
-
-```bash
-source /Users/jamals/workspace/ui/.env.local
-
-curl -s -X POST \
-  -H "Authorization: Basic $(echo -n "$JIRA_EMAIL:$JIRA_API_TOKEN" | base64)" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "fields": {
-      "project": {"key": "FTI"},
-      "summary": "[Enhancement Name]: [Short description]",
-      "description": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "[Problem statement and success criteria]"}]}]},
-      "issuetype": {"name": "Epic"},
-      "assignee": {"accountId": "617efbb62097220071771971"}
-    }
-  }' \
-  "https://spotify.atlassian.net/rest/api/3/issue"
-```
-
-### Step 2: Create Groove DoD under INIT-816
+### Step 1: Create Groove DoD under INIT-816
 
 ```bash
 TOKEN=$(gcloud auth print-access-token \
@@ -920,35 +962,61 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
   -H "spotify-service-identity: $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation CreateDefinitionOfDone($input: CreateDefinitionOfDoneInput!) { createDefinitionOfDone(input: $input) { definitionOfDone { id title } } }",
+    "query": "mutation CreateDod($input: DefinitionOfDoneCreate!) { createDefinitionOfDone(definitionOfDone: $input) { id title } }",
     "variables": {
       "input": {
         "title": "[Enhancement Name]",
         "description": "[Success criteria - what does done look like?]",
-        "initiativeId": "INIT-816"
+        "ownerEmail": "jamals@spotify.com",
+        "orgId": "[FinE - Product org ID]",
+        "initiativeId": "INIT-816",
+        "priority": "must"
       }
     }
   }'
 ```
 
+### Step 2: Create Epic under the DoD
+
+```bash
+curl -s -X POST https://work-graph-internal.spotify.net/graphql \
+  -H "spotify-service-identity: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "mutation CreateEpic($input: EpicCreate!) { createEpic(epic: $input) { id title jiraIssueKey } }",
+    "variables": {
+      "input": {
+        "title": "[Epic Name]",
+        "description": "[What needs to be done]",
+        "definitionOfDoneId": "[DoD ID from step 1]",
+        "orgId": "[FinE - Product org ID]",
+        "status": "BACKLOG"
+      }
+    }
+  }'
+```
+
+The Epic will automatically sync to the FTI Jira project. The `jiraIssueKey` in the response (e.g., `FTI-XXX`) is your Jira ticket number.
+
 ### Step 3: Update status.md with Links
 
 ```markdown
-**Jira Epic:** FTI-XXX
-**Groove DoD:** [dod-id]
+**Groove DoD:** DOD-XXXX
+**Groove Epic:** EPIC-XXXX
+**Jira Epic:** FTI-XXX (auto-synced from Groove)
 **Parent Initiative:** INIT-816
 ```
 
 ### When to Use This Workflow
 
-Use this workflow (Epic + DoD under INIT-816) when:
+Use this workflow (DoD + Epic under INIT-816) when:
 - Adding a new capability or feature to FinE
 - Creating an enhancement that spans multiple sprints
 - Work that needs visibility in Groove for planning
 
-Use the standard bet workflow (Story + new Initiative) when:
-- Starting a new exploratory bet
-- Work that may become its own strategic initiative
+Use a new Initiative when:
+- Starting a major new strategic bet
+- Work that may become a Company Bet
 - Cross-cutting work that doesn't fit under INIT-816
 
 ---
