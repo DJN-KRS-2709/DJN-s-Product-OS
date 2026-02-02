@@ -13,7 +13,7 @@ RestartSec=10
 Environment=NODE_ENV=production
 Environment=PORT=8080
 Environment=GCP_PROJECT=fine-pm-em-staff
-Environment=WORKSPACE_ROOT=/opt/workspace
+Environment=WORKSPACE_REPO=ghe.spotify.net:jamals/pm-workspace.git
 Environment=HOME=/home/pm-os
 Environment=FRONTEND_URL=http://pm-os.spotify.net
 Environment=BACKEND_URL=http://pm-os.spotify.net
@@ -24,7 +24,7 @@ Environment=SLACK_REDIRECT_URI=http://pm-os.spotify.net/api/auth/slack/callback
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/opt/pm-os-blue /opt/workspace /home/pm-os
+ReadWritePaths=/opt/pm-os-blue /home/pm-os
 
 [Install]
 WantedBy=multi-user.target
