@@ -2,59 +2,11 @@ const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
 const os = require('os');
-const { execSync } = require('child_process');
-
-// Find the system node executable
-function findNodePath() {
-  const fs = require('fs');
-  const homedir = os.homedir();
-
-  // Check common paths first (faster than exec)
-  const fallbacks = [
-    '/usr/local/bin/node',
-    '/opt/homebrew/bin/node',
-    '/usr/bin/node',
-    // NVM paths
-    `${homedir}/.nvm/versions/node/v25.1.0/bin/node`,
-    `${homedir}/.nvm/versions/node/v22.0.0/bin/node`,
-    `${homedir}/.nvm/versions/node/v20.0.0/bin/node`,
-  ];
-
-  for (const p of fallbacks) {
-    try {
-      fs.accessSync(p, fs.constants.X_OK);
-      return p;
-    } catch (e) {}
-  }
-
-  // Try to find via shell (may not work in sandboxed apps)
-  try {
-    const nodePath = execSync('/bin/bash -l -c "which node"', { encoding: 'utf8' }).trim();
-    if (nodePath && fs.existsSync(nodePath)) return nodePath;
-  } catch (e) {}
-
-  // Try to find any nvm node version
-  try {
-    const nvmDir = `${homedir}/.nvm/versions/node`;
-    if (fs.existsSync(nvmDir)) {
-      const versions = fs.readdirSync(nvmDir).sort().reverse();
-      for (const v of versions) {
-        const nodePath = `${nvmDir}/${v}/bin/node`;
-        try {
-          fs.accessSync(nodePath, fs.constants.X_OK);
-          return nodePath;
-        } catch (e) {}
-      }
-    }
-  } catch (e) {}
-
-  return 'node'; // Last resort
-}
 
 class ServerManager {
   constructor(options = {}) {
     this.port = options.port || 3001;
-    this.serverPath = options.serverPath || path.join(__dirname, '../../server.js');
+    this.serverPath = options.serverPath || this.getServerPath();
     this.workspaceRoot = options.workspaceRoot || path.join(os.homedir(), 'workspace');
     this.serverProcess = null;
     this.isReady = false;
@@ -63,7 +15,21 @@ class ServerManager {
     this.maxRestarts = 3;
     this.restartDelay = 2000;
     this.healthCheckInterval = null;
-    this.nodePath = findNodePath();
+  }
+
+  // Get server path, handling ASAR unpacking
+  getServerPath() {
+    const fs = require('fs');
+    const defaultPath = path.join(__dirname, '../../server.js');
+
+    // Check if we're running from an ASAR archive - use unpacked version
+    if (defaultPath.includes('.asar')) {
+      const unpackedPath = defaultPath.replace('.asar', '.asar.unpacked');
+      console.log(`Using unpacked server path: ${unpackedPath}`);
+      return unpackedPath;
+    }
+
+    return defaultPath;
   }
 
   // Check if a port is already in use
@@ -102,9 +68,25 @@ class ServerManager {
     this.isReady = false;
 
     return new Promise((resolve, reject) => {
+      const fs = require('fs');
+
       console.log(`Starting server from: ${this.serverPath}`);
-      console.log(`Using node: ${this.nodePath}`);
+      console.log(`Using Electron's Node.js: ${process.execPath}`);
       console.log(`Workspace root: ${this.workspaceRoot || 'not set'}`);
+
+      // Verify server script exists
+      // Note: fs.existsSync works with ASAR paths in Electron
+      if (!fs.existsSync(this.serverPath)) {
+        const error = new Error(`Server script not found at: ${this.serverPath}`);
+        console.error(error.message);
+        return reject(error);
+      }
+
+      if (this.workspaceRoot && !fs.existsSync(this.workspaceRoot)) {
+        console.warn(`Workspace root does not exist: ${this.workspaceRoot}, using homedir`);
+        this.workspaceRoot = os.homedir();
+      }
+      console.log('Paths verified, forking server...');
 
       // Set NODE_ENV to production if running from app bundle (packaged app)
       const isPackaged = this.serverPath.includes('.app/Contents/Resources');
@@ -112,7 +94,9 @@ class ServerManager {
         ...process.env,
         PORT: this.port,
         ELECTRON_MODE: 'true',
-        NODE_ENV: isPackaged ? 'production' : (process.env.NODE_ENV || 'development')
+        NODE_ENV: isPackaged ? 'production' : (process.env.NODE_ENV || 'development'),
+        // Run Electron as pure Node.js
+        ELECTRON_RUN_AS_NODE: '1'
       };
 
       if (this.workspaceRoot) {
@@ -121,11 +105,18 @@ class ServerManager {
 
       console.log(`Environment: NODE_ENV=${env.NODE_ENV}, ELECTRON_MODE=${env.ELECTRON_MODE}`);
 
-      // Use spawn with system node instead of fork (fork uses Electron's node in packaged apps)
-      this.serverProcess = spawn(this.nodePath, [this.serverPath], {
+      // Determine working directory - use workspace if it exists, otherwise app directory
+      const cwd = (this.workspaceRoot && fs.existsSync(this.workspaceRoot))
+        ? this.workspaceRoot
+        : path.dirname(this.serverPath);
+      console.log(`Using cwd: ${cwd}`);
+
+      // Use spawn with Electron's executable running as Node.js
+      // This ensures native modules (node-pty) are compatible with Electron's Node version
+      this.serverProcess = spawn(process.execPath, [this.serverPath], {
         env,
         stdio: ['pipe', 'pipe', 'pipe'],
-        cwd: this.workspaceRoot
+        cwd
       });
 
       // Handle stdout

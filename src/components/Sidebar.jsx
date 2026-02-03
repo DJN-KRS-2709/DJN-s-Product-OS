@@ -109,7 +109,9 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
     if (currentView === 'slack' && currentUser && slackUnread > 0) {
       fetch(`/api/slack/mark-seen?user=${encodeURIComponent(currentUser)}`, { method: 'POST' })
         .then(() => setSlackUnread(0))
-        .catch(() => {})
+        .catch((err) => {
+          console.error('Failed to mark Slack messages as seen:', err)
+        })
     }
   }, [currentView, currentUser, slackUnread])
 
@@ -126,6 +128,8 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
 
   return (
     <aside className="sidebar">
+      {/* Spacer for macOS traffic light buttons in Electron */}
+      <div className="sidebar-titlebar" />
       <div className="sidebar-header">
         <div className="sidebar-logo">
           <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="Product OS" width="32" height="32" />
