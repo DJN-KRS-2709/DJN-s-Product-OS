@@ -5,6 +5,7 @@
   "description": "Product Management Operating System - Desktop App",
   "main": "electron/main/index.js",
   "scripts": {
+    "postinstall": "node scripts/patch-node-pty.js",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
     "server": "node server.js",
     "client": "vite",

@@ -198,7 +198,7 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
           ))}
           <button
             className="terminal-add-btn"
-            onClick={addTerminal}
+            onClick={() => addTerminal()}
             title="New terminal"
           >
             <Plus size={14} />

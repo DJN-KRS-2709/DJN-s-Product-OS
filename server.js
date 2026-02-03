@@ -3695,10 +3695,6 @@ wss.on('connection', async (ws) => {
   const fullPath = [brewPath, homePath, currentPath, basePath].filter(Boolean).join(':');
 
   console.log(`[Terminal ${sessionId}] Starting shell: ${shell}, cwd: ${workingDir}`);
-  console.log(`[Terminal ${sessionId}] PATH: ${fullPath.substring(0, 200)}...`);
-  console.log(`[Terminal ${sessionId}] HOME: ${process.env.HOME}, USER: ${process.env.USER}`);
-  console.log(`[Terminal ${sessionId}] Shell exists: ${fs.existsSync(shell)}`);
-  console.log(`[Terminal ${sessionId}] CWD exists: ${fs.existsSync(workingDir)}`);
 
   // Spawn PTY process with try-catch for better error handling
   let ptyProcess;

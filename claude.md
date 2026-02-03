@@ -136,8 +136,19 @@ export ELECTRON_RUN_AS_NODE=1
    - Fix: Load secrets in background, don't block on external services
 
 5. **posix_spawnp failed (terminal)**
-   - Cause: node-pty can't find shell or spawn-helper binary
-   - Check: PATH environment, shell path, spawn-helper permissions
+   - Cause: node-pty's spawn-helper path resolution bug in packaged apps
+   - Root cause: `unixTerminal.js` replaces `app.asar` with `app.asar.unpacked`, but if path already contains `app.asar.unpacked`, it becomes `app.asar.unpacked.unpacked`
+   - Fix: Patch `node_modules/node-pty/lib/unixTerminal.js`:
+   ```javascript
+   // Replace this:
+   helperPath = helperPath.replace('app.asar', 'app.asar.unpacked');
+
+   // With this:
+   if (!helperPath.includes('app.asar.unpacked')) {
+       helperPath = helperPath.replace('app.asar', 'app.asar.unpacked');
+   }
+   ```
+   - Note: This patch is applied in the development node_modules but will need to be reapplied after `npm install`. Consider adding a postinstall script to automate this.
 
 **Validation Checklist After Build:**
 ```bash
