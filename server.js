@@ -16,7 +16,8 @@ const fs = require('fs').promises;
 const path = require('path');
 const http = require('http');
 const matter = require('gray-matter');
-const { google } = require('googleapis');
+const { calendar } = require('@googleapis/calendar');
+const { OAuth2Client } = require('google-auth-library');
 const WebSocket = require('ws');
 const pty = require('node-pty');
 const { WebClient } = require('@slack/web-api');
@@ -57,17 +58,40 @@ function scheduleCommitAndPush() {
 // Secret Manager configuration (shared across features)
 const GCP_PROJECT = process.env.GCP_PROJECT || 'fine-pm-em-staff';
 let secretManagerClient = null;
+let secretManagerAvailable = true; // Assume available until proven otherwise
 
 function getSecretManagerClient() {
+  if (!secretManagerAvailable) return null;
   if (!secretManagerClient) {
     try {
       secretManagerClient = new SecretManagerServiceClient();
     } catch (e) {
       console.log('Secret Manager not available, falling back to local storage');
+      secretManagerAvailable = false;
       return null;
     }
   }
   return secretManagerClient;
+}
+
+// Timeout wrapper for Secret Manager calls (prevents hanging startup)
+async function withTimeout(promise, ms, fallback = null) {
+  let timeoutId;
+  const timeout = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error('Timeout')), ms);
+  });
+  try {
+    const result = await Promise.race([promise, timeout]);
+    clearTimeout(timeoutId);
+    return result;
+  } catch (e) {
+    clearTimeout(timeoutId);
+    if (e.message === 'Timeout') {
+      console.log('Secret Manager request timed out');
+      secretManagerAvailable = false;
+    }
+    return fallback;
+  }
 }
 
 // Sync workspace repo on startup (clone if missing, pull if exists)
@@ -168,10 +192,16 @@ async function loadGoogleClientSecret() {
   if (client) {
     try {
       const secretName = `projects/${GCP_PROJECT}/secrets/google-client-secret/versions/latest`;
-      const [version] = await client.accessSecretVersion({ name: secretName });
-      googleClientSecret = version.payload.data.toString('utf8');
-      console.log('Loaded Google client secret from Secret Manager');
-      return googleClientSecret;
+      const result = await withTimeout(
+        client.accessSecretVersion({ name: secretName }),
+        5000 // 5 second timeout
+      );
+      if (result) {
+        const [version] = result;
+        googleClientSecret = version.payload.data.toString('utf8');
+        console.log('Loaded Google client secret from Secret Manager');
+        return googleClientSecret;
+      }
     } catch (e) {
       console.log('Could not load Google client secret from Secret Manager:', e.message);
     }
@@ -181,7 +211,7 @@ async function loadGoogleClientSecret() {
 }
 
 // Create OAuth client (will be initialized with secret later if needed)
-let oauth2Client = new google.auth.OAuth2(
+let oauth2Client = new OAuth2Client(
   GOOGLE_CLIENT_ID,
   googleClientSecret,
   REDIRECT_URI
@@ -189,7 +219,7 @@ let oauth2Client = new google.auth.OAuth2(
 
 // Reinitialize OAuth client with secret
 function initializeOAuthClient() {
-  oauth2Client = new google.auth.OAuth2(
+  oauth2Client = new OAuth2Client(
     GOOGLE_CLIENT_ID,
     googleClientSecret,
     REDIRECT_URI
@@ -211,7 +241,7 @@ const slackAuthMode = new Map();
 let openaiApiKey = process.env.OPENAI_API_KEY || null;
 const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
-// Load Slack credentials from Secret Manager
+// Load Slack credentials from Secret Manager (with timeout)
 async function loadSlackSecrets() {
   const client = getSecretManagerClient();
   if (!client) return;
@@ -219,11 +249,17 @@ async function loadSlackSecrets() {
   // Load Slack Bot User Token (for token mode)
   if (!slackUserToken) {
     try {
-      const [version] = await client.accessSecretVersion({
-        name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
-      });
-      slackUserToken = version.payload.data.toString('utf8');
-      console.log('Loaded Slack bot user token from Secret Manager');
+      const result = await withTimeout(
+        client.accessSecretVersion({
+          name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
+        }),
+        5000
+      );
+      if (result) {
+        const [version] = result;
+        slackUserToken = version.payload.data.toString('utf8');
+        console.log('Loaded Slack bot user token from Secret Manager');
+      }
     } catch (e) {
       if (e.code !== 5) console.log('Could not load Slack bot user token:', e.message);
     }
@@ -232,11 +268,17 @@ async function loadSlackSecrets() {
   // Load Slack Client ID (for OAuth mode)
   if (!slackClientId) {
     try {
-      const [version] = await client.accessSecretVersion({
-        name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
-      });
-      slackClientId = version.payload.data.toString('utf8');
-      console.log('Loaded Slack client ID from Secret Manager');
+      const result = await withTimeout(
+        client.accessSecretVersion({
+          name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
+        }),
+        5000
+      );
+      if (result) {
+        const [version] = result;
+        slackClientId = version.payload.data.toString('utf8');
+        console.log('Loaded Slack client ID from Secret Manager');
+      }
     } catch (e) {
       if (e.code !== 5) console.log('Could not load Slack client ID:', e.message);
     }
@@ -245,18 +287,24 @@ async function loadSlackSecrets() {
   // Load Slack Client Secret (for OAuth mode)
   if (!slackClientSecret) {
     try {
-      const [version] = await client.accessSecretVersion({
-        name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
-      });
-      slackClientSecret = version.payload.data.toString('utf8');
-      console.log('Loaded Slack client secret from Secret Manager');
+      const result = await withTimeout(
+        client.accessSecretVersion({
+          name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
+        }),
+        5000
+      );
+      if (result) {
+        const [version] = result;
+        slackClientSecret = version.payload.data.toString('utf8');
+        console.log('Loaded Slack client secret from Secret Manager');
+      }
     } catch (e) {
       if (e.code !== 5) console.log('Could not load Slack client secret:', e.message);
     }
   }
 }
 
-// Load OpenAI API key from Secret Manager
+// Load OpenAI API key from Secret Manager (with timeout)
 async function loadOpenAiSecret() {
   if (openaiApiKey) return; // Already set from env
 
@@ -264,11 +312,17 @@ async function loadOpenAiSecret() {
   if (!client) return;
 
   try {
-    const [version] = await client.accessSecretVersion({
-      name: `projects/${GCP_PROJECT}/secrets/openai-api-key/versions/latest`
-    });
-    openaiApiKey = version.payload.data.toString('utf8');
-    console.log('Loaded OpenAI API key from Secret Manager');
+    const result = await withTimeout(
+      client.accessSecretVersion({
+        name: `projects/${GCP_PROJECT}/secrets/openai-api-key/versions/latest`
+      }),
+      5000
+    );
+    if (result) {
+      const [version] = result;
+      openaiApiKey = version.payload.data.toString('utf8');
+      console.log('Loaded OpenAI API key from Secret Manager');
+    }
   } catch (e) {
     if (e.code !== 5) console.log('Could not load OpenAI API key:', e.message);
   }
@@ -558,6 +612,15 @@ async function buildStructure() {
   const structure = { domains: [], strategy: [] };
   const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
 
+  // Check if domains directory exists
+  try {
+    await fs.access(domainsPath);
+  } catch {
+    // No domains directory - return empty structure
+    console.log('No domains directory found at:', domainsPath);
+    return structure;
+  }
+
   // Read all domains in parallel
   const domainNames = await fs.readdir(domainsPath);
   const domainStats = await Promise.all(
@@ -730,6 +793,14 @@ app.post('/api/tasks', async (req, res) => {
 app.get('/api/bets', async (req, res) => {
   try {
     const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
+
+    // Check if domains directory exists
+    try {
+      await fs.access(domainsPath);
+    } catch {
+      return res.json([]); // No domains = no bets
+    }
+
     const domains = await fs.readdir(domainsPath);
 
     // Load all domain goals in parallel
@@ -1249,7 +1320,7 @@ app.get('/api/calendar/today', async (req, res) => {
   }
 
   try {
-    const calendar = google.calendar({ version: 'v3', auth: client });
+    const calendar = calendar({ version: 'v3', auth: client });
 
     // Get start and end of today in local timezone
     const now = new Date();
@@ -1305,7 +1376,7 @@ app.get('/api/calendar/week', async (req, res) => {
   }
 
   try {
-    const calendar = google.calendar({ version: 'v3', auth: client });
+    const calendar = calendar({ version: 'v3', auth: client });
 
     const { start, end } = req.query;
 
@@ -3701,32 +3772,39 @@ if (shouldServeStatic) {
 
 // Initialize secrets and start server
 async function startServer() {
-  // Sync workspace repo first (clone or pull)
-  await syncWorkspaceRepo();
-
-  console.log('Loading secrets from Secret Manager...');
-
-  // Load all secrets in parallel
-  await Promise.all([
-    loadGoogleClientSecret(),
-    loadSlackSecrets(),
-    loadOpenAiSecret()
-  ]);
-
-  // Initialize OAuth client if secret was loaded
-  if (googleClientSecret) {
-    initializeOAuthClient();
+  // Sync workspace repo first (clone or pull) - but don't block on failure
+  try {
+    await syncWorkspaceRepo();
+  } catch (e) {
+    console.warn('Workspace sync failed (continuing anyway):', e.message);
   }
 
+  // Start server immediately - don't block on secrets
   server.listen(PORT, () => {
     console.log(`PM OS API running at http://localhost:${PORT}`);
     console.log(`Terminal WebSocket available at ws://localhost:${PORT}/terminal`);
-    console.log(`Workspace: ${WORKSPACE_ROOT}`);
+    console.log(`Workspace: ${WORKSPACE_ROOT || 'not configured'}`);
 
     // Notify parent process (Electron) that server is ready
     if (process.send) {
       process.send({ type: 'server-ready', port: PORT });
     }
+  });
+
+  // Load secrets in background (non-blocking with timeouts)
+  console.log('Loading secrets from Secret Manager (background)...');
+  Promise.all([
+    loadGoogleClientSecret(),
+    loadSlackSecrets(),
+    loadOpenAiSecret()
+  ]).then(() => {
+    // Initialize OAuth client if secret was loaded
+    if (googleClientSecret) {
+      initializeOAuthClient();
+    }
+    console.log('Secret loading complete');
+  }).catch(e => {
+    console.log('Some secrets failed to load:', e.message);
   });
 }
 
