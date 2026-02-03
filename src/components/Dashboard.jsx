@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, memo } from 'react'
-import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target } from 'lucide-react'
+import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target, RefreshCw } from 'lucide-react'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -157,6 +157,7 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
   const [bets, setBets] = useState([])
   const [tasks, setTasks] = useState({ inProgress: 0, upNext: 0, blocked: 0, done: 0, inProgressTasks: [] })
   const [showOnlyMyBets, setShowOnlyMyBets] = useState(false)
+  const [error, setError] = useState(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -181,11 +182,14 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
       return
     }
     try {
+      setError(null)
       const res = await fetch('/api/bets')
+      if (!res.ok) throw new Error('Failed to load bets')
       const data = await res.json()
       setBets(data)
-    } catch (error) {
-      console.error('Failed to fetch bets:', error)
+    } catch (err) {
+      console.error('Failed to fetch bets:', err)
+      setError('Failed to load bets. Please check your connection and try again.')
     }
   }
 
@@ -197,6 +201,7 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
     }
     try {
       const res = await fetch('/api/tasks')
+      if (!res.ok) throw new Error('Failed to load tasks')
       const data = await res.json()
       const content = data.content
 
@@ -216,8 +221,9 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
         done: (doneMatch.match(/^### /gm) || []).length,
         inProgressTasks
       })
-    } catch (error) {
-      console.error('Failed to fetch tasks:', error)
+    } catch (err) {
+      console.error('Failed to fetch tasks:', err)
+      // Don't set error here since tasks are secondary to bets
     }
   }
 
@@ -268,6 +274,27 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
   const domainsWithGoals = useMemo(() => {
     return structure.domains.filter(d => d.goals && d.goals.length > 0)
   }, [structure.domains])
+
+  if (error) {
+    return (
+      <>
+        <header className="content-header">
+          <h2>Dashboard</h2>
+        </header>
+        <div className="content-body">
+          <div className="error-state">
+            <AlertTriangle size={32} />
+            <h3>Unable to load dashboard</h3>
+            <p>{error}</p>
+            <button className="btn primary" onClick={() => { setError(null); fetchBets(); fetchTasks(); }}>
+              <RefreshCw size={14} />
+              Try Again
+            </button>
+          </div>
+        </div>
+      </>
+    )
+  }
 
   return (
     <>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Target, Lightbulb, Edit3, Plus, ChevronRight, BarChart3, X } from 'lucide-react'
+import { Target, Lightbulb, Edit3, Plus, ChevronRight, BarChart3, X, AlertTriangle, RefreshCw } from 'lucide-react'
 import GoalsEditor from './GoalsEditor'
 
 // Demo goals for onboarding tour
@@ -49,6 +49,7 @@ function GoalsPage({ structure, onNavigate, refreshKey, demoMode }) {
   const [loading, setLoading] = useState(true)
   const [editingDomain, setEditingDomain] = useState(null)
   const [linkingGoal, setLinkingGoal] = useState(null) // { domain, goalId, type: 'bets' | 'metrics' }
+  const [error, setError] = useState(null)
 
   useEffect(() => {
     fetchAllGoals()
@@ -58,6 +59,7 @@ function GoalsPage({ structure, onNavigate, refreshKey, demoMode }) {
 
   const fetchAllGoals = async () => {
     setLoading(true)
+    setError(null)
 
     // Always use demo data during tour
     if (demoMode) {
@@ -66,20 +68,26 @@ function GoalsPage({ structure, onNavigate, refreshKey, demoMode }) {
       return
     }
 
-    const goals = {}
-    for (const domain of structure.domains) {
-      try {
-        const res = await fetch(`/api/domains/${domain.name}/goals`)
-        const data = await res.json()
-        goals[domain.name] = data.goals || []
-      } catch (error) {
-        console.error(`Failed to fetch goals for ${domain.name}:`, error)
-        goals[domain.name] = []
+    try {
+      const goals = {}
+      for (const domain of structure.domains) {
+        try {
+          const res = await fetch(`/api/domains/${domain.name}/goals`)
+          if (!res.ok) throw new Error(`Failed to load goals for ${domain.name}`)
+          const data = await res.json()
+          goals[domain.name] = data.goals || []
+        } catch (err) {
+          console.error(`Failed to fetch goals for ${domain.name}:`, err)
+          goals[domain.name] = []
+        }
       }
+      setDomainGoals(goals)
+    } catch (err) {
+      console.error('Failed to fetch goals:', err)
+      setError('Failed to load goals. Please try again.')
+    } finally {
+      setLoading(false)
     }
-
-    setDomainGoals(goals)
-    setLoading(false)
   }
 
   const fetchBets = async () => {
@@ -90,10 +98,11 @@ function GoalsPage({ structure, onNavigate, refreshKey, demoMode }) {
     }
     try {
       const res = await fetch('/api/bets')
+      if (!res.ok) throw new Error('Failed to load bets')
       const data = await res.json()
       setBets(data)
-    } catch (error) {
-      console.error('Failed to fetch bets:', error)
+    } catch (err) {
+      console.error('Failed to fetch bets:', err)
     }
   }
 
@@ -225,6 +234,27 @@ function GoalsPage({ structure, onNavigate, refreshKey, demoMode }) {
         <div className="content-body">
           <div className="empty-state">
             <p>Loading goals...</p>
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  if (error) {
+    return (
+      <>
+        <header className="content-header">
+          <h2>Goals</h2>
+        </header>
+        <div className="content-body">
+          <div className="error-state">
+            <AlertTriangle size={32} />
+            <h3>Unable to load goals</h3>
+            <p>{error}</p>
+            <button className="btn primary" onClick={() => { fetchAllGoals(); fetchBets(); fetchProducts(); }}>
+              <RefreshCw size={14} />
+              Try Again
+            </button>
           </div>
         </div>
       </>

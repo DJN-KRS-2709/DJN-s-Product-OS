@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
-import { Play, Clock, AlertOctagon, CheckCircle, Save, GripVertical, User, Filter } from 'lucide-react'
+import { Play, Clock, AlertOctagon, CheckCircle, Save, GripVertical, User, Filter, AlertTriangle, RefreshCw } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -175,6 +175,7 @@ function TaskBoard({ refreshKey, currentUser, demoMode }) {
   const [saving, setSaving] = useState(false)
   const [activeTask, setActiveTask] = useState(null)
   const [showMyTasks, setShowMyTasks] = useState(false)
+  const [error, setError] = useState(null)
 
   // Memoize filtered tasks to avoid recalculation on every render
   const filteredTasks = useMemo(() => {
@@ -241,13 +242,16 @@ What should I focus on first?`
       return
     }
 
+    setError(null)
     try {
       const res = await fetch('/api/tasks')
+      if (!res.ok) throw new Error('Failed to load tasks')
       const data = await res.json()
       setContent(data.content)
       parseTasks(data.content)
-    } catch (error) {
-      console.error('Failed to fetch tasks:', error)
+    } catch (err) {
+      console.error('Failed to fetch tasks:', err)
+      setError('Failed to load tasks. Please check your connection and try again.')
     }
   }
 
@@ -478,6 +482,27 @@ What should I focus on first?`
     { key: 'blocked', title: 'Blocked', icon: AlertOctagon, color: 'var(--accent-red)' },
     { key: 'done', title: 'Done', icon: CheckCircle, color: 'var(--accent-green)' }
   ]
+
+  if (error) {
+    return (
+      <>
+        <header className="content-header">
+          <h2>Task Board</h2>
+        </header>
+        <div className="content-body">
+          <div className="error-state">
+            <AlertTriangle size={32} />
+            <h3>Unable to load tasks</h3>
+            <p>{error}</p>
+            <button className="btn primary" onClick={fetchTasks}>
+              <RefreshCw size={14} />
+              Try Again
+            </button>
+          </div>
+        </div>
+      </>
+    )
+  }
 
   if (editing) {
     return (
