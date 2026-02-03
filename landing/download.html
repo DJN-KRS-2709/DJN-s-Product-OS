@@ -216,6 +216,12 @@
       color: rgba(255,255,255,0.9);
     }
 
+    .arch-note {
+      color: rgba(255,255,255,0.6);
+      font-size: 14px;
+      margin-top: 8px;
+    }
+
     @media (max-width: 500px) {
       h1 { font-size: 24px; }
       .download-btn { padding: 14px 20px; }
@@ -238,24 +244,15 @@
     </p>
 
     <div class="download-buttons">
-      <a href="PM%20OS-1.0.0-arm64.dmg" class="download-btn" id="arm64-btn">
+      <a href="https://ghe.spotify.net/jamals/pm-os/releases/latest" class="download-btn" id="download-btn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
           <polyline points="7 10 12 15 17 10"/>
           <line x1="12" y1="15" x2="12" y2="3"/>
         </svg>
-        <span>Apple Silicon (M1/M2/M3)</span>
-        <span class="size">~370 MB</span>
+        <span>Download PM OS</span>
       </a>
-      <a href="PM%20OS-1.0.0-x64.dmg" class="download-btn" id="x64-btn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-          <polyline points="7 10 12 15 17 10"/>
-          <line x1="12" y1="15" x2="12" y2="3"/>
-        </svg>
-        <span>Intel Mac</span>
-        <span class="size">~330 MB</span>
-      </a>
+      <p class="arch-note">Both Apple Silicon and Intel versions available</p>
     </div>
 
     <div class="instructions">

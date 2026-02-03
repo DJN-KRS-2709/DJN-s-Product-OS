@@ -16,6 +16,7 @@
     "electron:build": "npm run build && electron-builder",
     "make": "npm run build && electron-builder --mac",
     "make:dmg": "npm run build && electron-builder --mac dmg --arm64 && arch -x86_64 npx electron-builder --mac dmg --x64 && mv 'release/PM OS-1.0.0.dmg' 'release/PM OS-1.0.0-x64.dmg' 2>/dev/null || true && cp release/*.dmg landing/",
+    "release:notify": "node scripts/release.js",
     "make:zip": "npm run build && electron-builder --mac zip",
     "test": "playwright test",
     "test:ui": "playwright test --ui",

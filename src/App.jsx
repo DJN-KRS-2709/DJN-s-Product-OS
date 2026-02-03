@@ -4,6 +4,7 @@ import Sidebar from './components/Sidebar'
 import UserPrompt from './components/UserPrompt'
 import OnboardingTour from './components/OnboardingTour'
 import ErrorBoundary from './components/ErrorBoundary'
+import UpdateBanner from './components/UpdateBanner'
 
 // Lazy load page components for code splitting
 const Dashboard = lazy(() => import('./components/Dashboard'))
@@ -176,6 +177,7 @@ function App() {
 
   return (
     <div className={`app ${terminalOpen ? 'terminal-visible' : ''}`}>
+      <UpdateBanner />
       <Sidebar
         structure={structure}
         currentView={currentView}

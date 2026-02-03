@@ -6105,3 +6105,91 @@ button.goal-card-count {
   color: var(--text-secondary);
   background: var(--bg-tertiary);
 }
+
+/* Update Banner */
+.update-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  background: linear-gradient(135deg, var(--accent-blue) 0%, #0550ae 100%);
+  color: white;
+  font-size: 14px;
+  box-shadow: var(--shadow-md);
+}
+
+.update-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.update-banner-icon {
+  display: flex;
+  align-items: center;
+  opacity: 0.9;
+}
+
+.update-banner-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.update-banner-notes {
+  opacity: 0.85;
+  font-size: 13px;
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.update-banner-download {
+  background: white;
+  color: var(--accent-blue);
+  border: none;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.update-banner-download:hover {
+  background: #f0f6ff;
+  transform: translateY(-1px);
+}
+
+.update-banner-dismiss {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.update-banner-dismiss:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Adjust app layout when update banner is visible */
+.app:has(.update-banner) {
+  padding-top: 44px;
+}
+
+.app:has(.update-banner) .sidebar {
+  top: 44px;
+  height: calc(100vh - 44px);
+}

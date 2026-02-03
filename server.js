@@ -607,6 +607,55 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', mode: 'local' });
 });
 
+// Version check endpoint - reads pm-os-version.json from workspace
+app.get('/api/version-check', async (req, res) => {
+  try {
+    const packageJson = require('./package.json');
+    const currentVersion = packageJson.version;
+
+    // Try to read version file from workspace
+    const versionFilePath = path.join(WORKSPACE_ROOT, 'pm-os-version.json');
+    let latestVersion = null;
+    let downloadUrl = null;
+    let releaseNotes = null;
+
+    try {
+      const versionData = await fs.readFile(versionFilePath, 'utf8');
+      const parsed = JSON.parse(versionData);
+      latestVersion = parsed.version;
+      downloadUrl = parsed.downloadUrl;
+      releaseNotes = parsed.releaseNotes;
+    } catch (e) {
+      // Version file doesn't exist or is invalid - that's ok
+    }
+
+    // Compare versions (simple semver comparison)
+    let updateAvailable = false;
+    if (latestVersion && latestVersion !== currentVersion) {
+      const current = currentVersion.split('.').map(Number);
+      const latest = latestVersion.split('.').map(Number);
+      for (let i = 0; i < 3; i++) {
+        if ((latest[i] || 0) > (current[i] || 0)) {
+          updateAvailable = true;
+          break;
+        } else if ((latest[i] || 0) < (current[i] || 0)) {
+          break;
+        }
+      }
+    }
+
+    res.json({
+      currentVersion,
+      latestVersion,
+      updateAvailable,
+      downloadUrl,
+      releaseNotes
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Get workspace structure (with caching and parallel I/O)
 async function buildStructure() {
   const structure = { domains: [], strategy: [] };
@@ -1320,14 +1369,14 @@ app.get('/api/calendar/today', async (req, res) => {
   }
 
   try {
-    const calendar = calendar({ version: 'v3', auth: client });
+    const calendarApi = calendar({ version: 'v3', auth: client });
 
     // Get start and end of today in local timezone
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 
-    const response = await calendar.events.list({
+    const response = await calendarApi.events.list({
       calendarId: 'primary',
       timeMin: startOfDay.toISOString(),
       timeMax: endOfDay.toISOString(),
@@ -1376,7 +1425,7 @@ app.get('/api/calendar/week', async (req, res) => {
   }
 
   try {
-    const calendar = calendar({ version: 'v3', auth: client });
+    const calendarApi = calendar({ version: 'v3', auth: client });
 
     const { start, end } = req.query;
 
@@ -1384,7 +1433,7 @@ app.get('/api/calendar/week', async (req, res) => {
       return res.status(400).json({ error: 'start and end query parameters required' });
     }
 
-    const response = await calendar.events.list({
+    const response = await calendarApi.events.list({
       calendarId: 'primary',
       timeMin: start,
       timeMax: end,
