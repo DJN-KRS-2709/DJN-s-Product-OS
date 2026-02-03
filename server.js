@@ -163,9 +163,18 @@ async function isDirectory(dirPath) {
 }
 
 // Helper to get per-user token path
+// Uses ~/.pm-os/ directory for consistent storage across dev and Electron modes
 function getTokensPath(username) {
   if (!username) return null;
-  return path.join(__dirname, `.google-tokens-${username}.json`);
+  const homeDir = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+  const configDir = path.join(homeDir, '.pm-os');
+  // Ensure config directory exists (sync for simplicity in path getter)
+  try {
+    require('fs').mkdirSync(configDir, { recursive: true });
+  } catch (e) {
+    // Directory may already exist
+  }
+  return path.join(configDir, `google-tokens-${username}.json`);
 }
 
 // Frontend URL for redirects and CORS
@@ -191,7 +200,7 @@ async function loadGoogleClientSecret() {
   const client = getSecretManagerClient();
   if (client) {
     try {
-      const secretName = `projects/${GCP_PROJECT}/secrets/google-client-secret/versions/latest`;
+      const secretName = `projects/${GCP_PROJECT}/secrets/google-oauth-client-secret/versions/latest`;
       const result = await withTimeout(
         client.accessSecretVersion({ name: secretName }),
         5000 // 5 second timeout
@@ -384,6 +393,26 @@ async function loadTokens(username) {
     const data = await fs.readFile(tokensPath, 'utf-8');
     return JSON.parse(data);
   } catch (e) {
+    // Migration: check legacy locations
+    const legacyPaths = [
+      path.join(__dirname, `.google-tokens-${username}.json`),  // Old per-user in __dirname
+      path.join(__dirname, '.google-tokens.json'),               // Old single-user in __dirname
+    ];
+
+    for (const legacyPath of legacyPaths) {
+      try {
+        const legacyData = await fs.readFile(legacyPath, 'utf-8');
+        const tokens = JSON.parse(legacyData);
+        // Migrate to new location
+        await saveTokens(username, tokens);
+        console.log(`Migrated tokens from ${legacyPath} to ${tokensPath}`);
+        // Delete legacy file
+        await fs.unlink(legacyPath).catch(() => {});
+        return tokens;
+      } catch {
+        // Try next path
+      }
+    }
     return null;
   }
 }
