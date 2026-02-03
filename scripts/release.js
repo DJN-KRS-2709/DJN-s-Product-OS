@@ -42,7 +42,7 @@ const DOWNLOAD_PAGE_URL = 'https://snow.spotify.net/s/pm-os/download.html';
 const projectRoot = path.join(__dirname, '..');
 const packageJsonPath = path.join(projectRoot, 'package.json');
 const changelogPath = path.join(projectRoot, 'CHANGELOG.md');
-const landingDir = path.join(projectRoot, 'landing');
+const releaseDir = path.join(projectRoot, 'release');
 const workspaceRoot = process.env.WORKSPACE_ROOT || path.join(require('os').homedir(), 'workspace');
 const versionFilePath = path.join(workspaceRoot, 'pm-os-version.json');
 
@@ -165,16 +165,16 @@ function updateChangelogFile(newEntry) {
   fs.writeFileSync(changelogPath, content);
 }
 
-function findDmgFiles(version) {
+function findDmgFiles() {
   const files = [];
+  // Use version-less filenames for stable download URLs
   const patterns = [
-    `PM OS-${version}-arm64.dmg`,
-    `PM OS-${version}-x64.dmg`,
-    `PM OS-${version}.dmg`
+    'PM.OS-arm64.dmg',
+    'PM.OS-x64.dmg'
   ];
 
   for (const pattern of patterns) {
-    const filePath = path.join(landingDir, pattern);
+    const filePath = path.join(releaseDir, pattern);
     if (fs.existsSync(filePath)) {
       files.push(filePath);
     }
@@ -193,10 +193,10 @@ async function main() {
 
   // Step 1: Find DMG files
   console.log('\n[1/5] Looking for DMG files...');
-  const dmgFiles = findDmgFiles(version);
+  const dmgFiles = findDmgFiles();
 
   if (dmgFiles.length === 0) {
-    console.error('\nError: No DMG files found in landing/');
+    console.error('\nError: No DMG files found in release/');
     console.error('Run "npm run make:dmg" first.');
     process.exit(1);
   }
