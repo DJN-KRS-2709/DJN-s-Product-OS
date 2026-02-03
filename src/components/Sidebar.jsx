@@ -3,7 +3,31 @@ import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, Fi
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
 
-function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, currentUser }) {
+// Demo domains for onboarding tour
+const DEMO_DOMAINS = [
+  {
+    name: 'financial-platform',
+    bets: [
+      { name: 'Self-Serve Cost Allocation', path: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation' },
+      { name: 'Automated Reconciliation', path: 'domains/financial-platform/01_active_bets/auto-reconciliation' }
+    ],
+    goals: [
+      { name: 'Reduce Finance Support Load', path: 'domains/financial-platform/goals/reduce-support.md' },
+      { name: 'Improve Data Accuracy', path: 'domains/financial-platform/goals/data-accuracy.md' }
+    ]
+  },
+  {
+    name: 'monetization',
+    bets: [
+      { name: 'Real-Time Revenue Dashboard', path: 'domains/monetization/01_active_bets/realtime-revenue' }
+    ],
+    goals: [
+      { name: 'Revenue Visibility', path: 'domains/monetization/goals/revenue-visibility.md' }
+    ]
+  }
+]
+
+function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, currentUser, demoMode }) {
   const [expandedDomains, setExpandedDomains] = useState({})
   const [slackUnread, setSlackUnread] = useState(0)
   const [notificationsEnabled, setNotificationsEnabled] = useState(false)
@@ -118,10 +142,11 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         )}
       </div>
 
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav" data-tour="sidebar-nav">
         <div
           className={`nav-item ${currentView === 'dashboard' || currentView === '' ? 'active' : ''}`}
           onClick={() => onNavigate('/')}
+          data-tour="dashboard"
         >
           <LayoutDashboard />
           Dashboard
@@ -129,6 +154,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         <div
           className={`nav-item ${currentView === 'tasks' ? 'active' : ''}`}
           onClick={() => onNavigate('/tasks')}
+          data-tour="tasks"
         >
           <CheckSquare />
           Tasks
@@ -136,6 +162,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         <div
           className={`nav-item ${currentView === 'goals' ? 'active' : ''}`}
           onClick={() => onNavigate('/goals')}
+          data-tour="goals"
         >
           <Target />
           Goals
@@ -143,6 +170,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         <div
           className={`nav-item ${currentView === 'calendar' ? 'active' : ''}`}
           onClick={() => onNavigate('/calendar')}
+          data-tour="calendar"
         >
           <Calendar />
           Calendar
@@ -150,6 +178,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         <div
           className={`nav-item ${currentView === 'report' ? 'active' : ''}`}
           onClick={() => onNavigate('/report')}
+          data-tour="reports"
         >
           <Send />
           Reports
@@ -157,6 +186,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         <div
           className={`nav-item ${currentView === 'slack' ? 'active' : ''}`}
           onClick={() => onNavigate('/slack')}
+          data-tour="slack"
         >
           <MessageSquare />
           Slack
@@ -167,6 +197,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         <div
           className={`nav-item ${currentView === 'metrics' ? 'active' : ''}`}
           onClick={() => onNavigate('/metrics')}
+          data-tour="metrics"
         >
           <BarChart3 />
           Metrics
@@ -174,6 +205,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         <div
           className={`nav-item ${currentView === 'draw' ? 'active' : ''}`}
           onClick={() => onNavigate('/draw')}
+          data-tour="diagrams"
         >
           <PenTool />
           Diagrams
@@ -202,13 +234,14 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           className={`nav-item ${terminalOpen ? 'active' : ''}`}
           onClick={onToggleTerminal}
           title="Toggle terminal (Ctrl+`)"
+          data-tour="terminal"
         >
           <Terminal />
           Terminal
         </div>
       </nav>
 
-      <div className="sidebar-content">
+      <div className="sidebar-content" data-tour="domains">
         {/* Strategy Section */}
         {structure.strategy.length > 0 && (
           <div className="sidebar-section">
@@ -235,7 +268,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
             <FolderOpen size={14} />
             Domains
           </div>
-          {structure.domains.map(domain => (
+          {(demoMode ? DEMO_DOMAINS : structure.domains).map(domain => (
             <div key={domain.name}>
               <div
                 className={`domain-item ${expandedDomains[domain.name] ? 'active' : ''}`}

@@ -1,7 +1,43 @@
 import { useState, useEffect } from 'react'
 import { Calendar, Clock, Video, ExternalLink, Sparkles } from 'lucide-react'
 
-function CalendarWidget({ refreshKey, currentUser }) {
+// Demo meetings for onboarding tour
+const getDemoMeetings = () => {
+  const now = new Date()
+  const inOneHour = new Date(now.getTime() + 60 * 60 * 1000)
+  const inTwoHours = new Date(now.getTime() + 2 * 60 * 60 * 1000)
+  const inThreeHours = new Date(now.getTime() + 3 * 60 * 60 * 1000)
+
+  return [
+    {
+      id: 'demo-1',
+      summary: 'Product Strategy Sync',
+      start: inOneHour.toISOString(),
+      end: new Date(inOneHour.getTime() + 30 * 60 * 1000).toISOString(),
+      hangoutLink: '#',
+      attendees: [{ email: 'pm-lead@company.com' }, { email: 'eng-lead@company.com' }],
+      description: 'Weekly sync to review product roadmap and priorities'
+    },
+    {
+      id: 'demo-2',
+      summary: '1:1 with Engineering Lead',
+      start: inTwoHours.toISOString(),
+      end: new Date(inTwoHours.getTime() + 30 * 60 * 1000).toISOString(),
+      hangoutLink: '#',
+      attendees: [{ email: 'eng-lead@company.com' }]
+    },
+    {
+      id: 'demo-3',
+      summary: 'Q1 Planning Review',
+      start: inThreeHours.toISOString(),
+      end: new Date(inThreeHours.getTime() + 60 * 60 * 1000).toISOString(),
+      hangoutLink: '#',
+      attendees: [{ email: 'stakeholder@company.com' }]
+    }
+  ]
+}
+
+function CalendarWidget({ refreshKey, currentUser, demoMode }) {
   const [authStatus, setAuthStatus] = useState({ authenticated: false, loading: true })
   const [meetings, setMeetings] = useState([])
   const [loadingMeetings, setLoadingMeetings] = useState(false)
@@ -88,11 +124,14 @@ Consider my role as a PM in Financial Engineering at Spotify.`
   }
 
   // Filter out meetings that have already ended and all-day events
-  const upcomingMeetings = meetings.filter(meeting => {
+  const realUpcomingMeetings = meetings.filter(meeting => {
     if (meeting.allDay) return false
     const endTime = new Date(meeting.end)
     return endTime > new Date()
   })
+
+  // Always use demo meetings during tour
+  const upcomingMeetings = demoMode ? getDemoMeetings() : realUpcomingMeetings
 
   if (authStatus.loading) {
     return (
@@ -108,7 +147,8 @@ Consider my role as a PM in Financial Engineering at Spotify.`
     )
   }
 
-  if (!authStatus.authenticated) {
+  // In demo mode, skip auth check and show demo data
+  if (!authStatus.authenticated && !demoMode) {
     return (
       <div className="card">
         <div className="card-header">
@@ -130,7 +170,7 @@ Consider my role as a PM in Financial Engineering at Spotify.`
   }
 
   return (
-    <div className="card">
+    <div className="card" data-tour="calendar-widget">
       <div className="card-header">
         <a
           href="https://calendar.google.com"
@@ -173,6 +213,7 @@ Consider my role as a PM in Financial Engineering at Spotify.`
                       handlePrepare(meeting)
                     }}
                     title="Prepare for this meeting with Claude"
+                    data-tour={index === 0 ? 'meeting-prepare' : undefined}
                   >
                     <Sparkles size={12} />
                     Prepare

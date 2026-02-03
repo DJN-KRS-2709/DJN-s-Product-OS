@@ -2,7 +2,47 @@ import { useState, useEffect } from 'react'
 import { Target, Lightbulb, Edit3, Plus, ChevronRight, BarChart3, X } from 'lucide-react'
 import GoalsEditor from './GoalsEditor'
 
-function GoalsPage({ structure, onNavigate, refreshKey }) {
+// Demo goals for onboarding tour
+const DEMO_GOALS = {
+  'financial-platform': [
+    {
+      id: 'goal-1',
+      title: 'Reduce Finance Support Load',
+      description: 'Decrease manual finance requests by 50% through self-serve tooling',
+      status: 'active',
+      linkedBets: ['self-serve-cost-allocation', 'auto-reconciliation']
+    },
+    {
+      id: 'goal-2',
+      title: 'Improve Data Accuracy',
+      description: 'Reduce reconciliation discrepancies to < 0.1%',
+      status: 'active',
+      linkedBets: ['auto-reconciliation']
+    }
+  ],
+  'monetization': [
+    {
+      id: 'goal-3',
+      title: 'Revenue Visibility',
+      description: 'Surface revenue metrics in real-time at point of decision',
+      status: 'active',
+      linkedBets: ['realtime-revenue']
+    }
+  ]
+}
+
+const DEMO_BETS = [
+  { name: 'Self-Serve Cost Allocation', domain: 'financial-platform', goalId: 'goal-1', path: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation' },
+  { name: 'Automated Reconciliation', domain: 'financial-platform', goalId: 'goal-1', path: 'domains/financial-platform/01_active_bets/auto-reconciliation' },
+  { name: 'Real-Time Revenue Dashboard', domain: 'monetization', goalId: 'goal-3', path: 'domains/monetization/01_active_bets/realtime-revenue' }
+]
+
+const DEMO_DOMAINS = [
+  { name: 'financial-platform', bets: [], goals: [] },
+  { name: 'monetization', bets: [], goals: [] }
+]
+
+function GoalsPage({ structure, onNavigate, refreshKey, demoMode }) {
   const [domainGoals, setDomainGoals] = useState({})
   const [bets, setBets] = useState([])
   const [products, setProducts] = useState([])
@@ -18,8 +58,15 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
 
   const fetchAllGoals = async () => {
     setLoading(true)
-    const goals = {}
 
+    // Always use demo data during tour
+    if (demoMode) {
+      setDomainGoals(DEMO_GOALS)
+      setLoading(false)
+      return
+    }
+
+    const goals = {}
     for (const domain of structure.domains) {
       try {
         const res = await fetch(`/api/domains/${domain.name}/goals`)
@@ -36,6 +83,11 @@ function GoalsPage({ structure, onNavigate, refreshKey }) {
   }
 
   const fetchBets = async () => {
+    // Always use demo bets during tour
+    if (demoMode) {
+      setBets(DEMO_BETS)
+      return
+    }
     try {
       const res = await fetch('/api/bets')
       const data = await res.json()

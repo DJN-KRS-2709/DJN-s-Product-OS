@@ -5,6 +5,48 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import CalendarWidget from './CalendarWidget'
 
+// Demo bets for onboarding tour
+const DEMO_BETS = [
+  {
+    name: 'Self-Serve Cost Allocation',
+    domain: 'financial-platform',
+    path: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation',
+    owner: 'you',
+    goalTitle: 'Reduce Finance Support Load',
+    files: {
+      status: '**Phase:** Discovery\n**Description:** Enable teams to allocate costs without Finance intervention'
+    }
+  },
+  {
+    name: 'Real-Time Revenue Dashboard',
+    domain: 'monetization',
+    path: 'domains/monetization/01_active_bets/realtime-revenue',
+    owner: 'you',
+    goalTitle: 'Revenue Visibility',
+    files: {
+      status: '**Phase:** Implementation\n**Description:** Surface revenue metrics at point of decision'
+    }
+  },
+  {
+    name: 'Automated Reconciliation',
+    domain: 'financial-platform',
+    path: 'domains/financial-platform/01_active_bets/auto-reconciliation',
+    owner: 'alex',
+    goalTitle: 'Reduce Manual Work',
+    files: {
+      status: '**Phase:** Testing\n**Description:** Auto-match transactions to reduce manual reconciliation'
+    }
+  }
+]
+
+const DEMO_TASKS = {
+  inProgress: 2,
+  upNext: 3,
+  blocked: 0,
+  done: 5,
+  inProgressTasks: ['Draft PRD for cost allocation', 'Review revenue dashboard designs']
+}
+
 // Helper functions moved outside component to avoid recreation
 function getStatusFromBet(bet) {
   const status = bet.files?.status || ''
@@ -111,7 +153,7 @@ const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, current
   )
 })
 
-function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
+function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode }) {
   const [bets, setBets] = useState([])
   const [tasks, setTasks] = useState({ inProgress: 0, upNext: 0, blocked: 0, done: 0, inProgressTasks: [] })
   const [showOnlyMyBets, setShowOnlyMyBets] = useState(false)
@@ -133,6 +175,11 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
   }, [refreshKey])
 
   const fetchBets = async () => {
+    // Always use demo bets during tour
+    if (demoMode) {
+      setBets(DEMO_BETS)
+      return
+    }
     try {
       const res = await fetch('/api/bets')
       const data = await res.json()
@@ -143,6 +190,11 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
   }
 
   const fetchTasks = async () => {
+    // Always use demo tasks during tour
+    if (demoMode) {
+      setTasks(DEMO_TASKS)
+      return
+    }
     try {
       const res = await fetch('/api/tasks')
       const data = await res.json()
@@ -258,7 +310,7 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser }) {
               </div>
             </div>
 
-            <CalendarWidget refreshKey={refreshKey} currentUser={currentUser} />
+            <CalendarWidget refreshKey={refreshKey} currentUser={currentUser} demoMode={demoMode} />
           </div>
 
           {/* Bets List */}

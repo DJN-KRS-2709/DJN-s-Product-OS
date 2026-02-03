@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import UserPrompt from './components/UserPrompt'
+import OnboardingTour from './components/OnboardingTour'
 
 // Lazy load page components for code splitting
 const Dashboard = lazy(() => import('./components/Dashboard'))
@@ -23,6 +24,7 @@ function PageLoader() {
 }
 
 const CURRENT_USER_KEY = 'pm-os-current-user'
+const TOUR_COMPLETED_KEY = 'pm-os-tour-completed'
 
 function App() {
   const [structure, setStructure] = useState({ domains: [], strategy: [] })
@@ -32,6 +34,9 @@ function App() {
   const [currentUser, setCurrentUser] = useState(() => {
     return localStorage.getItem(CURRENT_USER_KEY) || null
   })
+  const [showTour, setShowTour] = useState(() => {
+    return !localStorage.getItem(TOUR_COMPLETED_KEY)
+  })
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -39,6 +44,11 @@ function App() {
     localStorage.setItem(CURRENT_USER_KEY, username)
     setCurrentUser(username)
   }
+
+  const completeTour = useCallback(() => {
+    localStorage.setItem(TOUR_COMPLETED_KEY, 'true')
+    setShowTour(false)
+  }, [])
 
   const toggleTerminal = useCallback(() => {
     setTerminalOpen(prev => !prev)
@@ -116,16 +126,17 @@ function App() {
         terminalOpen={terminalOpen}
         onToggleTerminal={toggleTerminal}
         currentUser={currentUser}
+        demoMode={showTour}
       />
       <main className="main-content">
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} />} />
-            <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} />} />
-            <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} />} />
+            <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
+            <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
+            <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
             <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
-            <Route path="/report" element={<ReportPage currentUser={currentUser} />} />
-            <Route path="/slack" element={<SlackPage currentUser={currentUser} />} />
+            <Route path="/report" element={<ReportPage currentUser={currentUser} demoMode={showTour} />} />
+            <Route path="/slack" element={<SlackPage currentUser={currentUser} demoMode={showTour} />} />
             <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
             <Route path="/draw" element={<ExcalidrawPage />} />
             <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
@@ -138,6 +149,7 @@ function App() {
       <Suspense fallback={null}>
         <TerminalPanel isOpen={terminalOpen} onClose={toggleTerminal} onRequestOpen={openTerminal} />
       </Suspense>
+      {showTour && <OnboardingTour onComplete={completeTour} openTerminal={openTerminal} closeTerminal={() => setTerminalOpen(false)} />}
     </div>
   )
 }

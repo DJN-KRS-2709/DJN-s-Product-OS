@@ -12,6 +12,71 @@ import {
   useDraggable
 } from '@dnd-kit/core'
 
+// Demo tasks for onboarding tour
+const DEMO_TASKS = {
+  inProgress: [
+    {
+      id: 'demo-1',
+      title: 'Cost Allocation Self-Serve UI',
+      domain: 'financial-platform',
+      owner: 'Jamal',
+      context: 'Enable teams to manage their own cost allocations without Finance support',
+      subtasks: [
+        { done: true, text: 'Design approval flow wireframes' },
+        { done: true, text: 'Build allocation preview component' },
+        { done: false, text: 'Implement validation rules' }
+      ]
+    }
+  ],
+  upNext: [
+    {
+      id: 'demo-2',
+      title: 'Reconciliation Dashboard MVP',
+      domain: 'financial-platform',
+      owner: 'Jamal',
+      context: 'Real-time visibility into reconciliation status across entities',
+      subtasks: [
+        { done: false, text: 'Define key metrics' },
+        { done: false, text: 'BigQuery data model' }
+      ]
+    },
+    {
+      id: 'demo-3',
+      title: 'Revenue Attribution Model',
+      domain: 'monetization',
+      owner: 'Sarah',
+      context: 'Attribute revenue to product features for investment decisions',
+      subtasks: []
+    }
+  ],
+  blocked: [
+    {
+      id: 'demo-4',
+      title: 'Netsuite API Integration',
+      domain: 'financial-platform',
+      owner: 'Jamal',
+      context: 'Waiting on Finance to provision sandbox environment',
+      subtasks: []
+    }
+  ],
+  done: [
+    {
+      id: 'demo-5',
+      title: 'Booking Automation POC',
+      domain: 'financial-platform',
+      owner: 'Jamal',
+      context: 'Validated automated booking flow with Accounting team',
+      outcome: 'Reduced manual booking time by 60%',
+      subtasks: [
+        { done: true, text: 'Build prototype' },
+        { done: true, text: 'User testing with Finance' },
+        { done: true, text: 'Document learnings' }
+      ]
+    }
+  ],
+  parkingLot: []
+}
+
 function TaskCard({ task, isDragging, onClick }) {
   return (
     <div
@@ -102,7 +167,7 @@ function DroppableColumn({ id, title, icon: Icon, color, tasks, children }) {
   )
 }
 
-function TaskBoard({ refreshKey, currentUser }) {
+function TaskBoard({ refreshKey, currentUser, demoMode }) {
   const [content, setContent] = useState('')
   const [tasks, setTasks] = useState({ inProgress: [], upNext: [], blocked: [], done: [], parkingLot: [] })
   const [editing, setEditing] = useState(false)
@@ -161,7 +226,7 @@ What should I focus on first?`
 
   useEffect(() => {
     fetchTasks()
-  }, [])
+  }, [demoMode])
 
   useEffect(() => {
     if (!editing && refreshKey > 0) {
@@ -170,6 +235,12 @@ What should I focus on first?`
   }, [refreshKey])
 
   const fetchTasks = async () => {
+    // Use demo data during onboarding tour
+    if (demoMode) {
+      setTasks(DEMO_TASKS)
+      return
+    }
+
     try {
       const res = await fetch('/api/tasks')
       const data = await res.json()
@@ -460,7 +531,7 @@ What should I focus on first?`
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
-          <div className="task-board">
+          <div className="task-board" data-tour="task-board">
             {columns.map(col => (
               <DroppableColumn
                 key={col.key}
@@ -470,8 +541,10 @@ What should I focus on first?`
                 color={col.color}
                 tasks={filteredTasks[col.key]}
               >
-                {filteredTasks[col.key].map((task) => (
-                  <DraggableTask key={task.id} id={task.id} task={task} onTaskClick={handleTaskClick} />
+                {filteredTasks[col.key].map((task, idx) => (
+                  <div key={task.id} data-tour={col.key === 'inProgress' && idx === 0 ? 'task-first' : undefined}>
+                    <DraggableTask id={task.id} task={task} onTaskClick={handleTaskClick} />
+                  </div>
                 ))}
               </DroppableColumn>
             ))}

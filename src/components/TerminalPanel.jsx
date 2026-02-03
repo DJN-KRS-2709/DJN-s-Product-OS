@@ -103,8 +103,38 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       addTerminal(`Claude: ${taskName}`, 'claude', prompt)
     }
 
+    const handleOpenClaudeMeeting = (event) => {
+      const { meeting, prompt } = event.detail
+
+      onRequestOpen?.()
+
+      const meetingName = meeting.summary.length > 20
+        ? meeting.summary.substring(0, 20) + '...'
+        : meeting.summary
+
+      addTerminal(`Prep: ${meetingName}`, 'claude', prompt)
+    }
+
+    const handleOpenClaudeSlack = (event) => {
+      const { message, prompt } = event.detail
+
+      onRequestOpen?.()
+
+      const userName = message.userName.length > 15
+        ? message.userName.substring(0, 15) + '...'
+        : message.userName
+
+      addTerminal(`Reply: ${userName}`, 'claude', prompt)
+    }
+
     window.addEventListener('open-claude-task', handleOpenClaudeTask)
-    return () => window.removeEventListener('open-claude-task', handleOpenClaudeTask)
+    window.addEventListener('open-claude-meeting', handleOpenClaudeMeeting)
+    window.addEventListener('open-claude-slack', handleOpenClaudeSlack)
+    return () => {
+      window.removeEventListener('open-claude-task', handleOpenClaudeTask)
+      window.removeEventListener('open-claude-meeting', handleOpenClaudeMeeting)
+      window.removeEventListener('open-claude-slack', handleOpenClaudeSlack)
+    }
   }, [addTerminal, onRequestOpen])
 
   const closeTerminal = useCallback((id, e) => {
@@ -134,9 +164,10 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       ref={panelRef}
       className={`terminal-panel ${isOpen ? 'open' : 'closed'}${isMaximized ? ' maximized' : ''}`}
       style={isMaximized ? undefined : { width: `${width}px` }}
+      data-tour="terminal-panel"
     >
       {!isMaximized && <div className="terminal-resize-handle" onMouseDown={startResize} />}
-      <div className="terminal-panel-header">
+      <div className="terminal-panel-header" data-tour="terminal-header">
         <div className="terminal-tabs">
           {terminals.map(term => (
             <div
@@ -163,11 +194,11 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
             <Plus size={14} />
           </button>
         </div>
-        <div className="terminal-header-actions">
-          <button className="terminal-maximize-btn" onClick={toggleMaximize} title={isMaximized ? "Restore (Esc)" : "Maximize"}>
+        <div className="terminal-header-actions" data-tour="terminal-actions">
+          <button className="terminal-maximize-btn" onClick={toggleMaximize} title={isMaximized ? "Restore (Esc)" : "Maximize"} data-tour="terminal-maximize">
             {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
-          <button className="terminal-close-btn" onClick={onClose} title="Close panel (Ctrl+`)">
+          <button className="terminal-close-btn" onClick={onClose} title="Close panel (Ctrl+`)" data-tour="terminal-close">
             <X size={16} />
           </button>
         </div>
