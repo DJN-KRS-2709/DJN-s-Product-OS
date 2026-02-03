@@ -434,7 +434,7 @@
 
         <div class="download-section">
           <div class="install-command">
-            <code id="install-cmd">curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash</code>
+            <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/jamalsenouci/static/main/install.sh | bash -s -- "https://snow.spotify.net/s/pm-os" --workspace-ssh "git@ghe.spotify.net:jamals/workspace.git" --gh-host "ghe.spotify.net" --gh-repo "jamals/workspace"</code>
             <button class="copy-btn" onclick="copyCommand()" title="Copy to clipboard">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
@@ -584,7 +584,7 @@
         <h2>Stop context-switching. Start shipping.</h2>
         <p>PM OS is free for Spotify employees.</p>
         <div class="install-command">
-          <code>curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash</code>
+          <code>curl -fsSL https://raw.githubusercontent.com/jamalsenouci/static/main/install.sh | bash -s -- "https://snow.spotify.net/s/pm-os" --workspace-ssh "git@ghe.spotify.net:jamals/workspace.git" --gh-host "ghe.spotify.net" --gh-repo "jamals/workspace"</code>
           <button class="copy-btn" onclick="copyCommand()" title="Copy to clipboard">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
@@ -604,7 +604,7 @@
   </footer>
   <script>
     function copyCommand() {
-      const cmd = 'curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash';
+      const cmd = 'curl -fsSL https://raw.githubusercontent.com/jamalsenouci/static/main/install.sh | bash -s -- "https://snow.spotify.net/s/pm-os" --workspace-ssh "git@ghe.spotify.net:jamals/workspace.git" --gh-host "ghe.spotify.net" --gh-repo "jamals/workspace"';
       navigator.clipboard.writeText(cmd).then(() => {
         const btns = document.querySelectorAll('.copy-btn');
         btns.forEach(btn => {
