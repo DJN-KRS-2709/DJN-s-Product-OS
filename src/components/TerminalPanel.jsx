@@ -127,13 +127,23 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       addTerminal(`Reply: ${userName}`, 'claude', prompt)
     }
 
+    const handleOpenClaudeInitiative = (event) => {
+      const { prompt } = event.detail
+
+      onRequestOpen?.()
+
+      addTerminal('My Initiative', 'claude', prompt)
+    }
+
     window.addEventListener('open-claude-task', handleOpenClaudeTask)
     window.addEventListener('open-claude-meeting', handleOpenClaudeMeeting)
     window.addEventListener('open-claude-slack', handleOpenClaudeSlack)
+    window.addEventListener('open-claude-initiative', handleOpenClaudeInitiative)
     return () => {
       window.removeEventListener('open-claude-task', handleOpenClaudeTask)
       window.removeEventListener('open-claude-meeting', handleOpenClaudeMeeting)
       window.removeEventListener('open-claude-slack', handleOpenClaudeSlack)
+      window.removeEventListener('open-claude-initiative', handleOpenClaudeInitiative)
     }
   }, [addTerminal, onRequestOpen])
 

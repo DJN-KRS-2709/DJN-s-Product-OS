@@ -241,13 +241,15 @@ const TOUR_STEPS = [
   },
   {
     id: 'finish',
-    target: null,
-    title: 'You\'re Ready!',
-    content: 'Press Ctrl+` anytime to talk to Claude. Try: "What should I focus on today?" or "Help me with my next bet."',
+    target: '[data-tour="terminal-panel"]',
+    fallbackTarget: '[data-tour="terminal"]',
+    title: 'Let\'s Get Started!',
+    content: 'Tell Claude about the initiative or product area you\'re working on. This helps it give you relevant advice.',
     icon: Sparkles,
-    position: 'center',
+    position: 'left',
     route: '/',
-    terminalOpen: false
+    terminalOpen: true,
+    action: 'start-initiative'
   }
 ]
 
@@ -393,6 +395,25 @@ Please:
 1. Describe what this diagram shows
 2. Add it to the PRD with a caption
 3. Suggest any missing components or connections`
+          }
+        }))
+      }, 400)
+      return () => clearTimeout(timer)
+    }
+
+    if (step.action === 'start-initiative') {
+      // Dispatch event to prompt user about their initiative
+      const timer = setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('open-claude-initiative', {
+          detail: {
+            prompt: `Tell me about the initiative or product area you're working on.
+
+For example:
+- "I'm working on improving our checkout conversion rate"
+- "I'm building a new self-serve analytics feature"
+- "I'm leading cost optimization for our infrastructure"
+
+What are you focused on?`
           }
         }))
       }, 400)
@@ -565,8 +586,11 @@ Please:
   }
 
   const handleComplete = () => {
-    // Close terminal and navigate back to dashboard before completing
-    closeTerminal?.()
+    // Keep terminal open if we're on the final step (initiative prompt)
+    // Otherwise close it
+    if (!isLastStep) {
+      closeTerminal?.()
+    }
     navigate('/')
     onComplete()
   }
