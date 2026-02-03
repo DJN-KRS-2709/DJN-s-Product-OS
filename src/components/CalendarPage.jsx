@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react'
-import { Calendar, Clock, Video, MapPin, Users, LogOut, ExternalLink, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { Calendar, Clock, Video, MapPin, Users, LogOut, ExternalLink, ChevronLeft, ChevronRight, Sparkles, AlertTriangle, RefreshCw } from 'lucide-react'
 
 function CalendarPage({ refreshKey, currentUser }) {
   const [authStatus, setAuthStatus] = useState({ authenticated: false, loading: true })
   const [weekMeetings, setWeekMeetings] = useState({})
   const [loadingMeetings, setLoadingMeetings] = useState(false)
   const [weekOffset, setWeekOffset] = useState(0)
+  const [error, setError] = useState(null)
 
   useEffect(() => {
     if (currentUser) {
@@ -47,6 +48,7 @@ function CalendarPage({ refreshKey, currentUser }) {
 
   const fetchWeekMeetings = async () => {
     setLoadingMeetings(true)
+    setError(null)
     try {
       const weekDates = getWeekDates()
       const startDate = weekDates[0].toISOString()
@@ -54,27 +56,27 @@ function CalendarPage({ refreshKey, currentUser }) {
       endDate.setDate(endDate.getDate() + 1)
 
       const res = await fetch(`/api/calendar/week?start=${startDate}&end=${endDate.toISOString()}&user=${encodeURIComponent(currentUser)}`)
-      if (res.ok) {
-        const data = await res.json()
+      if (!res.ok) throw new Error('Failed to load calendar')
+      const data = await res.json()
 
-        // Group meetings by day
-        const grouped = {}
-        weekDates.forEach(date => {
-          const key = date.toISOString().split('T')[0]
-          grouped[key] = []
-        })
+      // Group meetings by day
+      const grouped = {}
+      weekDates.forEach(date => {
+        const key = date.toISOString().split('T')[0]
+        grouped[key] = []
+      })
 
-        ;(data.events || []).forEach(meeting => {
-          const meetingDate = new Date(meeting.start).toISOString().split('T')[0]
-          if (grouped[meetingDate]) {
-            grouped[meetingDate].push(meeting)
-          }
-        })
+      ;(data.events || []).forEach(meeting => {
+        const meetingDate = new Date(meeting.start).toISOString().split('T')[0]
+        if (grouped[meetingDate]) {
+          grouped[meetingDate].push(meeting)
+        }
+      })
 
-        setWeekMeetings(grouped)
-      }
-    } catch (error) {
-      console.error('Failed to fetch meetings:', error)
+      setWeekMeetings(grouped)
+    } catch (err) {
+      console.error('Failed to fetch meetings:', err)
+      setError('Failed to load calendar events. Please try again.')
     } finally {
       setLoadingMeetings(false)
     }
@@ -84,6 +86,18 @@ function CalendarPage({ refreshKey, currentUser }) {
     window.open('https://calendar.google.com/calendar/u/0/r', '_blank')
   }
 
+  // Track polling for cleanup
+  const pollIntervalRef = useRef(null)
+  const pollTimeoutRef = useRef(null)
+
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current)
+      if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current)
+    }
+  }, [])
+
   const handleConnect = () => {
     const authUrl = `/api/auth/google?user=${encodeURIComponent(currentUser)}`;
 
@@ -91,21 +105,25 @@ function CalendarPage({ refreshKey, currentUser }) {
     if (window.electronAPI?.isElectron) {
       window.electronAPI.openExternal(`http://localhost:3001${authUrl}`);
       // Poll for auth completion since callback goes to browser
-      const pollInterval = setInterval(async () => {
+      pollIntervalRef.current = setInterval(async () => {
         try {
           const res = await fetch(`/api/auth/google/status?user=${encodeURIComponent(currentUser)}`);
           const data = await res.json();
           if (data.authenticated) {
-            clearInterval(pollInterval);
+            if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
             setAuthStatus({ authenticated: true, loading: false });
-            fetchTodayMeetings();
+            fetchWeekMeetings();
           }
         } catch (e) {
           // Keep polling
         }
       }, 2000);
       // Stop polling after 5 minutes
-      setTimeout(() => clearInterval(pollInterval), 300000);
+      pollTimeoutRef.current = setTimeout(() => {
+        if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+        pollIntervalRef.current = null;
+      }, 300000);
     } else {
       window.location.href = authUrl;
     }
@@ -261,7 +279,17 @@ Consider my role as a PM in Financial Engineering at Spotify.`
             )}
           </div>
 
-          {loadingMeetings ? (
+          {error ? (
+            <div className="error-state" style={{ padding: 60 }}>
+              <AlertTriangle size={32} />
+              <h3>Unable to load calendar</h3>
+              <p>{error}</p>
+              <button className="btn primary" onClick={fetchWeekMeetings}>
+                <RefreshCw size={14} />
+                Try Again
+              </button>
+            </div>
+          ) : loadingMeetings ? (
             <div className="empty-state" style={{ padding: 60 }}>
               <Calendar />
               <h3>Loading meetings...</h3>

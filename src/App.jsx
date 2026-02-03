@@ -3,6 +3,7 @@ import { Routes, Route, useNavigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import UserPrompt from './components/UserPrompt'
 import OnboardingTour from './components/OnboardingTour'
+import ErrorBoundary from './components/ErrorBoundary'
 
 // Lazy load page components for code splitting
 const Dashboard = lazy(() => import('./components/Dashboard'))
@@ -26,27 +27,48 @@ function PageLoader() {
 const CURRENT_USER_KEY = 'pm-os-current-user'
 const TOUR_COMPLETED_KEY = 'pm-os-tour-completed'
 
+// Safe localStorage helper (handles private browsing, quota exceeded, etc.)
+const safeLocalStorage = {
+  getItem: (key) => {
+    try {
+      return localStorage.getItem(key)
+    } catch (e) {
+      console.warn('localStorage.getItem failed:', e)
+      return null
+    }
+  },
+  setItem: (key, value) => {
+    try {
+      localStorage.setItem(key, value)
+      return true
+    } catch (e) {
+      console.warn('localStorage.setItem failed:', e)
+      return false
+    }
+  }
+}
+
 function App() {
   const [structure, setStructure] = useState({ domains: [], strategy: [] })
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
   const [terminalOpen, setTerminalOpen] = useState(false)
   const [currentUser, setCurrentUser] = useState(() => {
-    return localStorage.getItem(CURRENT_USER_KEY) || null
+    return safeLocalStorage.getItem(CURRENT_USER_KEY) || null
   })
   const [showTour, setShowTour] = useState(() => {
-    return !localStorage.getItem(TOUR_COMPLETED_KEY)
+    return !safeLocalStorage.getItem(TOUR_COMPLETED_KEY)
   })
   const navigate = useNavigate()
   const location = useLocation()
 
   const handleSetUser = (username) => {
-    localStorage.setItem(CURRENT_USER_KEY, username)
+    safeLocalStorage.setItem(CURRENT_USER_KEY, username)
     setCurrentUser(username)
   }
 
   const completeTour = useCallback(() => {
-    localStorage.setItem(TOUR_COMPLETED_KEY, 'true')
+    safeLocalStorage.setItem(TOUR_COMPLETED_KEY, 'true')
     setShowTour(false)
   }, [])
 
@@ -61,18 +83,43 @@ function App() {
   useEffect(() => {
     fetchStructure()
 
-    // Set up SSE for live updates
-    const eventSource = new EventSource('/api/events')
-    eventSource.addEventListener('fileChange', () => {
-      fetchStructure()
-      setRefreshKey(k => k + 1)
-    })
-    eventSource.addEventListener('refresh', () => {
-      fetchStructure()
-      setRefreshKey(k => k + 1)
-    })
+    // Set up SSE for live updates with reconnection
+    let eventSource = null
+    let reconnectTimeout = null
+    let reconnectAttempts = 0
+    const MAX_RECONNECT_DELAY = 30000 // 30 seconds max
 
-    return () => eventSource.close()
+    const connect = () => {
+      eventSource = new EventSource('/api/events')
+
+      eventSource.addEventListener('fileChange', () => {
+        fetchStructure()
+        setRefreshKey(k => k + 1)
+      })
+      eventSource.addEventListener('refresh', () => {
+        fetchStructure()
+        setRefreshKey(k => k + 1)
+      })
+
+      eventSource.onopen = () => {
+        reconnectAttempts = 0 // Reset on successful connection
+      }
+
+      eventSource.onerror = () => {
+        eventSource.close()
+        // Exponential backoff for reconnection
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), MAX_RECONNECT_DELAY)
+        reconnectAttempts++
+        reconnectTimeout = setTimeout(connect, delay)
+      }
+    }
+
+    connect()
+
+    return () => {
+      if (reconnectTimeout) clearTimeout(reconnectTimeout)
+      if (eventSource) eventSource.close()
+    }
   }, [])
 
   // Keyboard shortcut for terminal toggle (Ctrl+`)
@@ -87,6 +134,16 @@ function App() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [toggleTerminal])
+
+  // Add 'electron' class to body when running in Electron (for traffic light spacing)
+  useEffect(() => {
+    if (window.electronAPI?.isElectron) {
+      document.body.classList.add('electron')
+    }
+    return () => {
+      document.body.classList.remove('electron')
+    }
+  }, [])
 
   const fetchStructure = async () => {
     try {
@@ -129,22 +186,24 @@ function App() {
         demoMode={showTour}
       />
       <main className="main-content">
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
-            <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
-            <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
-            <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
-            <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
-            <Route path="/report" element={<ReportPage currentUser={currentUser} demoMode={showTour} />} />
-            <Route path="/slack" element={<SlackPage currentUser={currentUser} demoMode={showTour} />} />
-            <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
-            <Route path="/draw" element={<ExcalidrawPage />} />
-            <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
-            <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
-            <Route path="/domain/:domain/*" element={<FolderBrowser refreshKey={refreshKey} />} />
-            <Route path="/document" element={<DocumentViewer refreshKey={refreshKey} />} />
-          </Routes>
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
+              <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
+              <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
+              <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
+              <Route path="/report" element={<ReportPage currentUser={currentUser} demoMode={showTour} />} />
+              <Route path="/slack" element={<SlackPage currentUser={currentUser} demoMode={showTour} />} />
+              <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
+              <Route path="/draw" element={<ExcalidrawPage />} />
+              <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
+              <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
+              <Route path="/domain/:domain/*" element={<FolderBrowser refreshKey={refreshKey} />} />
+              <Route path="/document" element={<DocumentViewer refreshKey={refreshKey} />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </main>
       <Suspense fallback={null}>
         <TerminalPanel isOpen={terminalOpen} onClose={toggleTerminal} onRequestOpen={openTerminal} />

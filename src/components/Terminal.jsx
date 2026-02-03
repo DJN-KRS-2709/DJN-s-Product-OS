@@ -3,6 +3,8 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 
+const MAX_RECONNECT_DELAY = 30000 // 30 seconds max
+
 function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const startupSentRef = useRef(false)
   const promptSentRef = useRef(false)
@@ -11,6 +13,7 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const fitAddonRef = useRef(null)
   const wsRef = useRef(null)
   const reconnectTimeoutRef = useRef(null)
+  const reconnectAttemptsRef = useRef(0)
   const isConnectedRef = useRef(false)
   const hasReceivedDataRef = useRef(false)
   const pendingPromptRef = useRef(initialPrompt)
@@ -89,6 +92,7 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
 
       ws.onopen = () => {
         isConnectedRef.current = true
+        reconnectAttemptsRef.current = 0 // Reset on successful connection
         // Send initial resize
         if (fitAddonRef.current) {
           const dims = fitAddonRef.current.proposeDimensions()
@@ -173,8 +177,10 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
           if (wasConnected) {
             terminalRef.current.write('\r\n\x1b[33mConnection closed. Reconnecting...\x1b[0m\r\n')
           }
-          // Always attempt reconnect if terminal exists
-          reconnectTimeoutRef.current = setTimeout(connect, 2000)
+          // Exponential backoff for reconnection
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), MAX_RECONNECT_DELAY)
+          reconnectAttemptsRef.current++
+          reconnectTimeoutRef.current = setTimeout(connect, delay)
         }
       }
 
