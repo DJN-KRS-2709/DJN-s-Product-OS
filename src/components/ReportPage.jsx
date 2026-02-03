@@ -1,7 +1,83 @@
 import { useState, useEffect, useCallback } from 'react'
-import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut, Link2, Search, Plus } from 'lucide-react'
+import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut, Link2, Search, Plus, Sparkles, Edit3, RotateCcw } from 'lucide-react'
 
-function ReportPage({ currentUser }) {
+// Demo reports for onboarding tour
+const DEMO_REPORTS = [
+  {
+    id: 'demo-1',
+    bet: 'Self-Serve Cost Allocation',
+    domain: 'financial-platform',
+    jiraTicket: 'FTI-142',
+    grooveEpic: 'EPIC-2847',
+    grooveDoD: 'DOD-891',
+    grooveInitiative: 'INIT-816',
+    statusPath: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation/status.md',
+    updateText: `## Status Update - Self-Serve Cost Allocation
+
+**Phase:** Discovery → Design
+**Progress:** On track
+
+### What we learned
+- Interviewed 5 Finance partners; main pain point is manual cost center mapping
+- Current process takes ~2 hours per request
+
+### Next steps
+- Draft PRD for self-serve UI
+- Review with Engineering lead Thursday
+
+### Blockers
+None`
+  },
+  {
+    id: 'demo-2',
+    bet: 'Real-Time Revenue Dashboard',
+    domain: 'monetization',
+    jiraTicket: 'FTI-156',
+    grooveEpic: 'EPIC-2901',
+    grooveDoD: 'DOD-903',
+    grooveInitiative: 'INIT-816',
+    statusPath: 'domains/monetization/01_active_bets/realtime-revenue/status.md',
+    updateText: `## Status Update - Real-Time Revenue Dashboard
+
+**Phase:** Implementation
+**Progress:** On track
+
+### Completed
+- BigQuery streaming pipeline deployed
+- Dashboard prototype reviewed with stakeholders
+
+### Next steps
+- Add filtering by market and product
+- User testing with FP&A team
+
+### Blockers
+None`
+  },
+  {
+    id: 'demo-3',
+    bet: 'Automated Reconciliation',
+    domain: 'financial-platform',
+    jiraTicket: null,
+    grooveEpic: null,
+    grooveDoD: null,
+    grooveInitiative: null,
+    statusPath: 'domains/financial-platform/01_active_bets/auto-reconciliation/status.md',
+    updateText: `## Status Update - Automated Reconciliation
+
+**Phase:** Exploration
+**Progress:** Early stage
+
+### What we're exploring
+- Evaluating ML-based matching approaches
+- Benchmarking against current manual process
+
+### Next steps
+- Link this bet to Groove
+- Schedule discovery with Accounting team`
+  }
+]
+
+function ReportPage({ currentUser, demoMode }) {
   const [reports, setReports] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -10,6 +86,10 @@ function ReportPage({ currentUser }) {
   const [results, setResults] = useState(null)
   const [previewTicket, setPreviewTicket] = useState(null)
   const [linkingBet, setLinkingBet] = useState(null)
+
+  // Editing state - tracks user modifications to update text
+  const [editedUpdates, setEditedUpdates] = useState({}) // { reportId: editedText }
+  const [refiningReport, setRefiningReport] = useState(null) // reportId being refined
 
   // Groove linking modal state
   const [grooveModal, setGrooveModal] = useState(null) // { report, searchQuery, results, searching, selected }
@@ -69,11 +149,65 @@ function ReportPage({ currentUser }) {
     }
   }
 
+  // Get the update text (edited or original)
+  const getUpdateText = (report) => {
+    return editedUpdates[report.id] !== undefined ? editedUpdates[report.id] : report.updateText
+  }
+
+  // Update the edited text
+  const handleUpdateEdit = (reportId, newText) => {
+    setEditedUpdates(prev => ({ ...prev, [reportId]: newText }))
+  }
+
+  // Reset to original text
+  const resetUpdate = (reportId) => {
+    setEditedUpdates(prev => {
+      const next = { ...prev }
+      delete next[reportId]
+      return next
+    })
+  }
+
+  // Refine update with AI
+  const refineWithAI = async (report) => {
+    setRefiningReport(report.id)
+    try {
+      const currentText = getUpdateText(report)
+      const response = await fetch('/api/report/refine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updateText: currentText,
+          betName: report.bet,
+          domain: report.domain,
+          user: currentUser
+        })
+      })
+      const data = await response.json()
+      if (data.refinedText) {
+        setEditedUpdates(prev => ({ ...prev, [report.id]: data.refinedText }))
+      } else if (data.error) {
+        setError(data.error)
+      }
+    } catch (e) {
+      setError('Failed to refine update: ' + e.message)
+    } finally {
+      setRefiningReport(null)
+    }
+  }
+
   useEffect(() => {
     fetchReports()
   }, [])
 
   const fetchReports = async () => {
+    // Always use demo reports during tour
+    if (demoMode) {
+      setReports(DEMO_REPORTS)
+      setSelectedTickets(new Set(DEMO_REPORTS.filter(r => r.jiraTicket).map(r => r.id)))
+      setLoading(false)
+      return
+    }
     try {
       const response = await fetch('/api/report/preview')
       if (!response.ok) throw new Error('Failed to fetch reports')
@@ -115,7 +249,7 @@ function ReportPage({ currentUser }) {
 
     const tickets = reports
       .filter(r => r.jiraTicket && selectedTickets.has(r.id))
-      .map(r => ({ jiraTicket: r.jiraTicket, updateText: r.updateText }))
+      .map(r => ({ jiraTicket: r.jiraTicket, updateText: getUpdateText(r) }))
 
     try {
       const response = await fetch('/api/report/send', {
@@ -244,10 +378,10 @@ function ReportPage({ currentUser }) {
     )
   }
 
-  // Show Jira authentication UI if not authenticated
-  if (!jiraAuthenticated) {
+  // Show Jira authentication UI if not authenticated (skip in demo mode)
+  if (!jiraAuthenticated && !demoMode) {
     return (
-      <div className="report-page">
+      <div className="report-page" data-tour="report-page">
         <div className="report-header">
           <div className="report-title">
             <FileText size={24} />
@@ -258,7 +392,7 @@ function ReportPage({ currentUser }) {
           </p>
         </div>
 
-        <div className="jira-auth-card">
+        <div className="jira-auth-card" data-tour="jira-auth">
           <Key size={32} className="jira-auth-icon" />
           <h3>Connect to Jira</h3>
           <p>Enter your Jira API token to send updates. You can generate one at:</p>
@@ -297,7 +431,7 @@ function ReportPage({ currentUser }) {
   }
 
   return (
-    <div className="report-page">
+    <div className="report-page" data-tour="report-page">
       <div className="report-header">
         <div className="report-title">
           <FileText size={24} />
@@ -325,14 +459,14 @@ function ReportPage({ currentUser }) {
         </div>
       ) : (
         <>
-          <div className="report-controls">
+          <div className="report-controls" data-tour="report-controls">
             <button className="report-select-all" onClick={toggleAll}>
               {selectedTickets.size === reports.filter(r => r.jiraTicket).length ? 'Deselect All' : 'Select All'}
             </button>
             <span className="report-count">
               {selectedTickets.size} of {reports.filter(r => r.jiraTicket).length} linked bets selected
             </span>
-            <div className="report-actions">
+            <div className="report-actions" data-tour="report-send">
               <button
                 className="report-btn preview"
                 onClick={() => sendUpdates(true)}
@@ -372,9 +506,9 @@ function ReportPage({ currentUser }) {
             </div>
           )}
 
-          <div className="report-list">
-            {reports.map(report => (
-              <div key={report.id} className={`report-item ${!report.grooveEpic && !report.jiraTicket ? 'unlinked' : ''}`}>
+          <div className="report-list" data-tour="report-list">
+            {reports.map((report, index) => (
+              <div key={report.id} className={`report-item ${!report.grooveEpic && !report.jiraTicket ? 'unlinked' : ''}`} data-tour={index === 0 ? 'report-item-first' : undefined}>
                 <div className="report-item-header">
                   <label className={`report-checkbox ${!report.jiraTicket ? 'disabled' : ''}`}>
                     <input
@@ -441,6 +575,7 @@ function ReportPage({ currentUser }) {
                         className="report-link-groove-btn"
                         disabled={linkingBet === report.bet}
                         title="Link to Groove Initiative"
+                        data-tour={index === 0 ? 'report-groove-btn' : undefined}
                       >
                         {linkingBet === report.bet ? (
                           <Loader2 size={12} className="spinner" />
@@ -461,7 +596,44 @@ function ReportPage({ currentUser }) {
                 </div>
                 {previewTicket === report.id && (
                   <div className="report-preview">
-                    <pre>{report.updateText}</pre>
+                    <div className="report-preview-toolbar">
+                      <button
+                        className="report-refine-btn"
+                        onClick={() => refineWithAI(report)}
+                        disabled={refiningReport === report.id}
+                        title="Refine with AI"
+                      >
+                        {refiningReport === report.id ? (
+                          <Loader2 size={14} className="spinner" />
+                        ) : (
+                          <Sparkles size={14} />
+                        )}
+                        Refine with AI
+                      </button>
+                      {editedUpdates[report.id] !== undefined && (
+                        <button
+                          className="report-reset-btn"
+                          onClick={() => resetUpdate(report.id)}
+                          title="Reset to original"
+                        >
+                          <RotateCcw size={14} />
+                          Reset
+                        </button>
+                      )}
+                      {editedUpdates[report.id] !== undefined && (
+                        <span className="report-edited-badge">
+                          <Edit3 size={12} />
+                          Edited
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      className="report-update-textarea"
+                      value={getUpdateText(report)}
+                      onChange={(e) => handleUpdateEdit(report.id, e.target.value)}
+                      placeholder="Enter your update..."
+                      rows={8}
+                    />
                   </div>
                 )}
               </div>

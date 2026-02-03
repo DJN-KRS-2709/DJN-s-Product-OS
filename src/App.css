@@ -2386,6 +2386,89 @@ a.nav-item {
   word-break: break-word;
 }
 
+.report-preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.report-refine-btn,
+.report-reset-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: none;
+}
+
+.report-refine-btn {
+  background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+  color: white;
+}
+
+.report-refine-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(163, 113, 247, 0.3);
+}
+
+.report-refine-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.report-reset-btn {
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.report-reset-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.report-edited-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: rgba(251, 191, 36, 0.15);
+  color: #f59e0b;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.report-update-textarea {
+  width: 100%;
+  min-height: 200px;
+  padding: 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+  transition: border-color 0.2s ease;
+}
+
+.report-update-textarea:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+}
+
+.report-update-textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
 .report-links {
   display: flex;
   align-items: center;
@@ -3505,7 +3588,59 @@ a.nav-item {
 
 .slack-reply-actions {
   display: flex;
+  flex-direction: column;
   gap: 8px;
+}
+
+.slack-quick-reply-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.slack-quick-reply-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.slack-quick-reply-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.slack-quick-reply-btn:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-color: var(--accent-blue);
+}
+
+.slack-quick-reply-btn.primary {
+  background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+  color: white;
+  border: none;
+}
+
+.slack-quick-reply-btn.primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(163, 113, 247, 0.3);
+}
+
+.slack-quick-reply-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .slack-suggest-btn {
@@ -5688,4 +5823,176 @@ button.goal-card-count {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-primary);
+}
+
+/* ===== ONBOARDING TOUR ===== */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: auto;
+}
+
+.tour-spotlight {
+  position: fixed;
+  border-radius: 8px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+  transition: all 0.3s ease;
+  z-index: 9998;
+}
+
+.tour-tooltip {
+  position: fixed;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 24px;
+  width: 340px;
+  max-width: calc(100vw - 40px);
+  box-shadow: var(--shadow-lg), 0 0 40px rgba(88, 166, 255, 0.15);
+  z-index: 10000;
+  animation: tourFadeIn 0.3s ease-out;
+}
+
+.tour-tooltip-center {
+  box-shadow: var(--shadow-lg), 0 0 60px rgba(88, 166, 255, 0.2);
+}
+
+.tour-tooltip-animating {
+  opacity: 0.7;
+  transform: scale(0.98);
+}
+
+@keyframes tourFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tour-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+
+.tour-close:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.tour-icon {
+  width: 48px;
+  height: 48px;
+  background: linear-gradient(135deg, rgba(88, 166, 255, 0.2), rgba(163, 113, 247, 0.2));
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-blue);
+  margin-bottom: 16px;
+}
+
+[data-theme="dark"] .tour-icon {
+  background: linear-gradient(135deg, rgba(88, 166, 255, 0.15), rgba(163, 113, 247, 0.15));
+  color: var(--accent-purple);
+}
+
+.tour-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 8px;
+}
+
+.tour-content {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin: 0 0 20px;
+}
+
+.tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tour-progress {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.tour-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.tour-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+  border: none;
+}
+
+.tour-btn-primary {
+  background: var(--accent-blue);
+  color: white;
+}
+
+.tour-btn-primary:hover {
+  background: #4a8fd9;
+}
+
+[data-theme="dark"] .tour-btn-primary {
+  background: var(--accent-purple);
+}
+
+[data-theme="dark"] .tour-btn-primary:hover {
+  background: #9061e0;
+}
+
+.tour-btn-secondary {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.tour-btn-secondary:hover {
+  background: var(--bg-secondary);
+  border-color: var(--accent-blue);
+}
+
+.tour-btn-skip {
+  background: none;
+  color: var(--text-muted);
+  padding: 8px 12px;
+}
+
+.tour-btn-skip:hover {
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
 }

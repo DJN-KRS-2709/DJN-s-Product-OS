@@ -1,9 +1,52 @@
 import { useState, useEffect } from 'react'
-import { MessageSquare, Send, Eye, Check, X, AlertCircle, Loader2, RefreshCw, Hash, Lock, Sparkles, Inbox, AtSign, Reply, Wand2, Key, Users } from 'lucide-react'
+import { MessageSquare, Send, Eye, Check, X, AlertCircle, Loader2, RefreshCw, Hash, Lock, Sparkles, Inbox, AtSign, Reply, Wand2, Key, Users, Zap, ThumbsUp, HelpCircle, Clock } from 'lucide-react'
 
 const SLACK_PREFS_KEY = 'pm-os-slack-prefs'
 
-function SlackPage({ currentUser }) {
+// Demo inbox messages for onboarding tour
+const getDemoInboxMessages = () => [
+  {
+    id: 'demo-1',
+    type: 'dm',
+    channelId: 'D123',
+    channelName: 'Direct Message',
+    userName: 'Sarah Chen',
+    userImage: null,
+    text: 'Hey! Quick question about the cost allocation feature - do we have an ETA for the self-serve UI? Finance is asking.',
+    timestamp: Date.now() - 30 * 60 * 1000, // 30 mins ago
+    permalink: '#'
+  },
+  {
+    id: 'demo-2',
+    type: 'mention',
+    channelId: 'C456',
+    channelName: 'product-fintech',
+    userName: 'Alex Kim',
+    userImage: null,
+    text: '@you Can you review the revenue dashboard mockups when you get a chance? Posted them in the thread.',
+    timestamp: Date.now() - 60 * 60 * 1000, // 1 hour ago
+    permalink: '#'
+  },
+  {
+    id: 'demo-3',
+    type: 'dm',
+    channelId: 'D789',
+    channelName: 'Direct Message',
+    userName: 'Jordan Lee',
+    userImage: null,
+    text: 'Thanks for the update on the reconciliation project. The stakeholders were happy with the progress!',
+    timestamp: Date.now() - 2 * 60 * 60 * 1000, // 2 hours ago
+    permalink: '#'
+  }
+]
+
+const DEMO_CHANNELS = [
+  { id: 'C001', name: 'product-fintech', isPrivate: false },
+  { id: 'C002', name: 'fine-engineering', isPrivate: false },
+  { id: 'C003', name: 'monetization-updates', isPrivate: false }
+]
+
+function SlackPage({ currentUser, demoMode }) {
   const [authenticated, setAuthenticated] = useState(false)
   const [teamName, setTeamName] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -85,10 +128,19 @@ function SlackPage({ currentUser }) {
     }
   }, [updateChannel, freeformChannel, tlChannel])
 
-  // Check auth status on mount
+  // Check auth status on mount (skip in demo mode)
   useEffect(() => {
+    if (demoMode) {
+      setAuthenticated(true)
+      setTeamName('Demo Workspace')
+      setInboxMessages(getDemoInboxMessages())
+      setChannels(DEMO_CHANNELS)
+      setLoading(false)
+      setActiveTab('inbox')
+      return
+    }
     checkAuthStatus()
-  }, [currentUser])
+  }, [currentUser, demoMode])
 
   // Check for auth errors in URL
   useEffect(() => {
@@ -273,7 +325,7 @@ function SlackPage({ currentUser }) {
     }
   }
 
-  const generateReply = async (message) => {
+  const generateReply = async (message, replyType = 'default') => {
     setGeneratingReply(true)
     try {
       const res = await fetch('/api/slack/suggest-reply', {
@@ -282,7 +334,8 @@ function SlackPage({ currentUser }) {
         body: JSON.stringify({
           messageText: message.text,
           senderName: message.userName,
-          channelType: message.type
+          channelType: message.type,
+          replyType: replyType
         })
       })
       const data = await res.json()
@@ -294,6 +347,14 @@ function SlackPage({ currentUser }) {
       setGeneratingReply(false)
     }
   }
+
+  // Quick reply types for common responses
+  const quickReplyTypes = [
+    { id: 'acknowledge', label: 'Acknowledge', icon: ThumbsUp, description: 'Quick acknowledgment' },
+    { id: 'clarify', label: 'Ask to Clarify', icon: HelpCircle, description: 'Request more details' },
+    { id: 'schedule', label: 'Schedule Follow-up', icon: Clock, description: 'Suggest a meeting/call' },
+    { id: 'default', label: 'Full Response', icon: Zap, description: 'Detailed AI response' }
+  ]
 
   const sendReply = async (message) => {
     if (!replyDraft.trim()) return
@@ -819,7 +880,7 @@ function SlackPage({ currentUser }) {
 
       <div className="slack-content">
         {activeTab === 'inbox' && (
-          <div className="slack-inbox-tab">
+          <div className="slack-inbox-tab" data-tour="slack-inbox">
             <div className="slack-inbox-header">
               <h3>Recent Mentions & Messages</h3>
               <button className="btn" onClick={fetchInbox} disabled={loadingInbox}>
@@ -841,8 +902,8 @@ function SlackPage({ currentUser }) {
               </div>
             ) : (
               <div className="slack-inbox-list">
-                {inboxMessages.map(msg => (
-                  <div key={`${msg.channelId}-${msg.id}`} className={`slack-inbox-item ${selectedMessage?.id === msg.id ? 'selected' : ''}`}>
+                {inboxMessages.map((msg, index) => (
+                  <div key={`${msg.channelId}-${msg.id}`} className={`slack-inbox-item ${selectedMessage?.id === msg.id ? 'selected' : ''}`} data-tour={index === 0 ? 'slack-message-first' : undefined}>
                     <div className="slack-inbox-item-header" onClick={() => {
                       if (selectedMessage?.id === msg.id) {
                         setSelectedMessage(null)
@@ -871,21 +932,28 @@ function SlackPage({ currentUser }) {
                     {selectedMessage?.id === msg.id && (
                       <div className="slack-reply-section">
                         <div className="slack-reply-actions">
-                          <button
-                            className="btn slack-suggest-btn"
-                            onClick={() => generateReply(msg)}
-                            disabled={generatingReply}
-                          >
-                            {generatingReply ? <Loader2 className="spinner" size={14} /> : <Wand2 size={14} />}
-                            Suggest Reply
-                          </button>
+                          <span className="slack-quick-reply-label">AI Response:</span>
+                          <div className="slack-quick-reply-btns">
+                            {quickReplyTypes.map(type => (
+                              <button
+                                key={type.id}
+                                className={`btn slack-quick-reply-btn ${type.id === 'default' ? 'primary' : ''}`}
+                                onClick={() => generateReply(msg, type.id)}
+                                disabled={generatingReply}
+                                title={type.description}
+                              >
+                                {generatingReply ? <Loader2 className="spinner" size={12} /> : <type.icon size={12} />}
+                                {type.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                         <textarea
                           className="slack-reply-input"
                           value={replyDraft}
                           onChange={(e) => setReplyDraft(e.target.value)}
-                          placeholder="Write your reply..."
-                          rows={3}
+                          placeholder={generatingReply ? "Generating AI response..." : "Write your reply or use AI to generate one..."}
+                          rows={4}
                         />
                         <div className="slack-refine-section" style={{ marginTop: 8 }}>
                           <input

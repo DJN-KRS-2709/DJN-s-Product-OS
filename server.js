@@ -1950,6 +1950,77 @@ app.post('/api/report/send', async (req, res) => {
   res.json({ results });
 });
 
+// Refine update with AI
+app.post('/api/report/refine', async (req, res) => {
+  const { updateText, betName, domain, user } = req.body;
+
+  if (!updateText) {
+    return res.status(400).json({ error: 'Update text required' });
+  }
+
+  await loadOpenAiSecret();
+
+  if (!openaiApiKey) {
+    return res.status(500).json({ error: 'AI service not configured' });
+  }
+
+  try {
+    const systemPrompt = `You are a senior product manager helping refine a status update for a Jira ticket. Your goal is to make the update clear, concise, and actionable.
+
+Guidelines:
+- Keep the same factual content but improve clarity
+- Use bullet points for multiple items
+- Highlight key decisions, blockers, or next steps
+- Keep it professional but not overly formal
+- Preserve any specific details like dates, ticket numbers, or metric values
+- Keep it concise - aim for 3-6 bullet points max
+- Start with a brief one-line summary of status (e.g., "On track", "Blocked", "In progress")`;
+
+    const userPrompt = `Please refine this status update for the bet "${betName}" in the ${domain} domain:
+
+---
+${updateText}
+---
+
+Return only the refined update text, no explanations.`;
+
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.7,
+        max_tokens: 1000
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('OpenAI API error:', errorText);
+      return res.status(500).json({ error: 'Failed to refine update' });
+    }
+
+    const data = await response.json();
+    const refinedText = data.choices?.[0]?.message?.content?.trim();
+
+    if (!refinedText) {
+      return res.status(500).json({ error: 'No refined text returned' });
+    }
+
+    res.json({ refinedText });
+  } catch (e) {
+    console.error('Error refining update:', e);
+    res.status(500).json({ error: 'Failed to refine update: ' + e.message });
+  }
+});
+
 // Groove API endpoints
 app.get('/api/groove/details', async (req, res) => {
   const { initiativeId, dodId } = req.query;
@@ -2880,12 +2951,38 @@ app.post('/api/slack/suggest-reply', async (req, res) => {
     });
   }
 
-  const { messageText, messageContext, senderName, channelType } = req.body;
+  const { messageText, messageContext, senderName, channelType, replyType = 'default' } = req.body;
   if (!messageText) {
     return res.status(400).json({ error: 'Message text is required' });
   }
 
   const contextType = channelType === 'dm' ? 'direct message' : 'channel mention';
+
+  // Different prompts based on reply type
+  const replyTypeInstructions = {
+    'acknowledge': `Write a brief acknowledgment (1 sentence max) that:
+- Confirms you received and understood the message
+- Is warm but professional
+- Mentions you'll follow up if needed`,
+
+    'clarify': `Write a short reply (1-2 sentences) that:
+- Politely asks for clarification or more details
+- Is specific about what information you need
+- Shows you're engaged and want to help`,
+
+    'schedule': `Write a brief reply (1-2 sentences) that:
+- Suggests scheduling a quick call or meeting to discuss
+- Proposes a general timeframe (e.g., "later today", "tomorrow")
+- Is flexible and accommodating`,
+
+    'default': `Write a helpful, professional reply that:
+- Is appropriate for Slack (concise, conversational)
+- Addresses the question or request directly
+- Is friendly but not overly casual
+- Is 1-3 sentences unless more detail is needed`
+  };
+
+  const instructions = replyTypeInstructions[replyType] || replyTypeInstructions['default'];
 
   const prompt = `You are a senior product manager at a tech company. Someone sent you the following ${contextType} on Slack.
 
@@ -2894,11 +2991,7 @@ Message: "${messageText}"
 
 ${messageContext ? `Additional context:\n${messageContext}\n` : ''}
 
-Write a helpful, professional reply that:
-- Is appropriate for Slack (concise, conversational)
-- Addresses the question or request directly
-- Is friendly but not overly casual
-- Is 1-3 sentences unless more detail is needed
+${instructions}
 
 Write only the reply text, no preamble or explanation.`;
 
@@ -2910,7 +3003,7 @@ Write only the reply text, no preamble or explanation.`;
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-4-turbo',
+        model: 'gpt-4o',
         max_tokens: 300,
         messages: [{ role: 'user', content: prompt }]
       })
@@ -2923,7 +3016,7 @@ Write only the reply text, no preamble or explanation.`;
 
     const data = await response.json();
     const reply = data.choices[0].message.content;
-    res.json({ reply });
+    res.json({ reply, replyType });
   } catch (e) {
     console.error('AI Gateway error:', e);
     res.status(500).json({ error: e.message });
