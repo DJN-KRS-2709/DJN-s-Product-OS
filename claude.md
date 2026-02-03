@@ -19,6 +19,16 @@ npm run build
 
 # Preview production build
 npm run preview
+
+# Electron desktop app
+npm run electron:dev     # Run Electron in dev mode
+npm run make:dmg         # Build DMG installers for both architectures
+
+# Testing (Playwright)
+npm test                 # Run all tests
+npm run test:headed      # Run tests with visible browser
+npm run test:ui          # Run tests with Playwright UI
+npm run demo             # Run demo test (headed)
 ```
 
 ## Architecture Overview
@@ -37,6 +47,9 @@ PM OS is a React + Express application for managing product bets and team coordi
 - `src/components/` - React components (one per page/feature)
 - `src/App.css` - All styles (single CSS file, uses CSS variables for theming)
 - `.pm-os/` - App state (metrics products, sent messages tracking)
+- `electron/` - Electron main process for desktop app
+- `install.sh` - Parameterized installer script (accepts BASE_URL argument)
+- `landing/` - Landing page and download page for distribution
 
 ### Workspace Data Repository
 
@@ -67,9 +80,11 @@ The app's content (domains, bets, goals, tasks, etc.) is stored in a **separate 
 
 ### Frontend Patterns
 - Single page components in `src/components/`
-- State persisted to localStorage (user prefs, theme)
+- State persisted to localStorage (user prefs, theme, tour completion)
 - Routing via React Router (`/tasks`, `/calendar`, `/slack`, `/metrics`, etc.)
 - Dark/light theme via `[data-theme]` attribute on `<html>`
+- Onboarding tour for first-time users (`OnboardingTour.jsx`)
+- Demo mode: Components accept `demoMode` prop to show synthetic data during tour
 
 ### External Service Integrations
 - **Slack**: Token mode (shared token from Secret Manager) or OAuth mode (per-user)
@@ -77,6 +92,114 @@ The app's content (domains, bets, goals, tasks, etc.) is stored in a **separate 
 - **Jira**: Basic auth with API token, stored per-user in Secret Manager
 - **BigQuery**: Service account auth, queries executed server-side
 - **Groove**: Service account impersonation for Work Graph API
+
+### Electron Build & Debugging
+
+**Build Commands:**
+```bash
+npm run make:dmg    # Build DMG installers for arm64 and x64
+```
+
+**Testing Packaged App:**
+```bash
+# Run packaged app with Electron logging
+ELECTRON_ENABLE_LOGGING=1 "/path/to/PM OS.app/Contents/MacOS/PM OS" 2>&1
+
+# Run server directly with Electron's Node
+export ELECTRON_RUN_AS_NODE=1
+"/path/to/PM OS.app/Contents/MacOS/PM OS" "/path/to/server.js"
+```
+
+**Check Logs:**
+- Electron logs: `~/Library/Logs/PM OS/main.log`
+- Crash reports: `~/Library/Logs/DiagnosticReports/`
+
+**Common Issues & Fixes:**
+
+1. **"Cannot find module" in packaged app**
+   - Cause: Module is inside ASAR but being run with external Node or ELECTRON_RUN_AS_NODE
+   - Fix: Add files to `asarUnpack` in package.json build config
+   - Server and node_modules must be unpacked when using ELECTRON_RUN_AS_NODE
+
+2. **ERR_REQUIRE_ESM errors**
+   - Cause: ESM-only package being required from CommonJS
+   - Fix: Downgrade package to CommonJS version (e.g., chokidar@3 instead of chokidar@5)
+   - Electron's Node (v20) doesn't support require() of ES modules
+
+3. **Native module errors (node-pty, keytar)**
+   - Cause: Native module built for wrong Node version
+   - Fix: Use `electron-rebuild` (happens automatically via electron-builder)
+   - Native modules must be unpacked from ASAR: `"asarUnpack": ["node_modules/node-pty/**/*"]`
+
+4. **Server timeout on startup**
+   - Cause: Blocking operations (Secret Manager, git clone) on startup
+   - Fix: Load secrets in background, don't block on external services
+
+5. **posix_spawnp failed (terminal)**
+   - Cause: node-pty can't find shell or spawn-helper binary
+   - Check: PATH environment, shell path, spawn-helper permissions
+
+**Validation Checklist After Build:**
+```bash
+# 1. Check app bundle structure
+ls -la "/path/to/PM OS.app/Contents/Resources/"
+
+# 2. Verify unpacked files exist
+ls -la "/path/to/PM OS.app/Contents/Resources/app.asar.unpacked/"
+
+# 3. Test server directly
+ELECTRON_RUN_AS_NODE=1 WORKSPACE_ROOT=$HOME/workspace \
+  "/path/to/PM OS.app/Contents/MacOS/PM OS" \
+  "/path/to/app.asar.unpacked/server.js"
+
+# 4. Test health endpoint
+curl http://localhost:3001/api/health
+
+# 5. Check DMG sizes
+ls -lh landing/*.dmg
+```
+
+**ASAR Configuration:**
+```json
+{
+  "build": {
+    "asar": true,
+    "asarUnpack": [
+      "server.js",
+      "dist/**/*",
+      "node_modules/**/*"
+    ]
+  }
+}
+```
+
+When `ELECTRON_RUN_AS_NODE=1`, the child process runs as pure Node.js without ASAR support, so all required files must be unpacked.
+
+### Install Script
+
+The `install.sh` script is parameterized to avoid hardcoding internal URLs:
+
+```bash
+# Usage
+curl -fsSL <script-url> | bash -s -- <base-url> [options]
+
+# Options
+--workspace-ssh    Git SSH URL for workspace repo
+--workspace-https  Git HTTPS URL for workspace repo
+--gh-host          GitHub Enterprise host for gh CLI
+--gh-repo          Repo path for gh CLI (user/repo)
+
+# Example
+curl -fsSL https://example.com/install.sh | bash -s -- \
+  "https://downloads.example.com" \
+  --workspace-ssh "git@github.com:user/workspace.git"
+```
+
+The script:
+1. Checks prerequisites (Git, Node.js)
+2. Downloads and installs the DMG
+3. Clones the workspace repository
+4. Offers to install optional dependencies (Python, gcloud)
 
 ---
 
