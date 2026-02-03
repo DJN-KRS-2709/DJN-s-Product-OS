@@ -3670,25 +3670,65 @@ let terminalSessionId = 0;
 // Handle terminal WebSocket connections
 wss.on('connection', async (ws) => {
   const sessionId = ++terminalSessionId;
-  const shell = process.env.SHELL || '/bin/bash';
   const workingDir = WORKSPACE_ROOT;
 
-  // Spawn PTY process
-  const ptyProcess = pty.spawn(shell, [], {
+  // Determine shell - prefer zsh on macOS, fall back to bash
+  const fs = require('fs');
+  let shell = process.env.SHELL;
+  if (!shell) {
+    // Try common shell paths
+    for (const s of ['/bin/zsh', '/bin/bash', '/bin/sh']) {
+      if (fs.existsSync(s)) {
+        shell = s;
+        break;
+      }
+    }
+  }
+  shell = shell || '/bin/sh';
+
+  // Ensure PATH includes standard directories (important for ELECTRON_RUN_AS_NODE)
+  const basePath = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
+  const homePath = process.env.HOME ? `${process.env.HOME}/.local/bin` : '';
+  const nvmPath = process.env.HOME ? `${process.env.HOME}/.nvm/versions/node` : '';
+  const brewPath = '/opt/homebrew/bin';
+  const currentPath = process.env.PATH || '';
+  const fullPath = [brewPath, homePath, currentPath, basePath].filter(Boolean).join(':');
+
+  console.log(`[Terminal ${sessionId}] Starting shell: ${shell}, cwd: ${workingDir}`);
+  console.log(`[Terminal ${sessionId}] PATH: ${fullPath.substring(0, 200)}...`);
+  console.log(`[Terminal ${sessionId}] HOME: ${process.env.HOME}, USER: ${process.env.USER}`);
+  console.log(`[Terminal ${sessionId}] Shell exists: ${fs.existsSync(shell)}`);
+  console.log(`[Terminal ${sessionId}] CWD exists: ${fs.existsSync(workingDir)}`);
+
+  // Spawn PTY process with try-catch for better error handling
+  let ptyProcess;
+  try {
+    ptyProcess = pty.spawn(shell, [], {
     name: 'xterm-256color',
     cols: 80,
     rows: 24,
     cwd: workingDir,
     env: {
       ...process.env,
+      PATH: fullPath,
       TERM: 'xterm-256color',
-      HOME: process.env.HOME || '/home/pm-os',
+      SHELL: shell,
+      HOME: process.env.HOME || '/Users/' + (process.env.USER || 'user'),
+      USER: process.env.USER || 'user',
       // Set Google Application Default Credentials for Vertex AI
-      GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS || '/home/pm-os/.config/gcloud/application_default_credentials.json',
+      GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS || `${process.env.HOME}/.config/gcloud/application_default_credentials.json`,
       // Set ANTHROPIC_API_KEY if available for Claude CLI
       ...(process.env.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY } : {})
     }
   });
+  } catch (spawnError) {
+    console.error(`[Terminal ${sessionId}] Failed to spawn PTY:`, spawnError.message);
+    console.error(`[Terminal ${sessionId}] Shell: ${shell}, CWD: ${workingDir}`);
+    console.error(`[Terminal ${sessionId}] ELECTRON_RUN_AS_NODE: ${process.env.ELECTRON_RUN_AS_NODE}`);
+    ws.send(JSON.stringify({ error: `Failed to start terminal: ${spawnError.message}` }));
+    ws.close();
+    return;
+  }
 
   console.log(`[Session ${sessionId}] Terminal started (PID: ${ptyProcess.pid}, cwd: ${workingDir})`);
 
