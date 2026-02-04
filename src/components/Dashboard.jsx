@@ -156,7 +156,13 @@ const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, current
 function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode }) {
   const [bets, setBets] = useState([])
   const [tasks, setTasks] = useState({ inProgress: 0, upNext: 0, blocked: 0, done: 0, inProgressTasks: [] })
-  const [showOnlyMyBets, setShowOnlyMyBets] = useState(false)
+  const [showAllBets, setShowAllBets] = useState(() => {
+    try {
+      return localStorage.getItem('pm-os-filter-bets') === 'true'
+    } catch {
+      return false // default: show my bets
+    }
+  })
   const [error, setError] = useState(null)
 
   const sensors = useSensors(
@@ -261,10 +267,9 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
 
   // Memoize filtered bets to avoid recalculation on every render
   const displayedBets = useMemo(() => {
-    return showOnlyMyBets
-      ? bets.filter(bet => bet.owner === currentUser)
-      : bets
-  }, [bets, showOnlyMyBets, currentUser])
+    if (showAllBets || !currentUser) return bets
+    return bets.filter(bet => bet.owner === currentUser)
+  }, [bets, showAllBets, currentUser])
 
   const myBetsCount = useMemo(() => {
     return bets.filter(bet => bet.owner === currentUser).length
@@ -345,20 +350,24 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
             <div className="card-header">
               <h3>Active Bets</h3>
               <button
-                className={`filter-toggle ${showOnlyMyBets ? 'active' : ''}`}
-                onClick={() => setShowOnlyMyBets(!showOnlyMyBets)}
-                title={showOnlyMyBets ? 'Show all bets' : 'Show only my bets'}
+                className={`filter-toggle ${!showAllBets ? 'active' : ''}`}
+                onClick={() => {
+                  const newValue = !showAllBets
+                  setShowAllBets(newValue)
+                  try { localStorage.setItem('pm-os-filter-bets', newValue ? 'true' : 'false') } catch {}
+                }}
+                title={showAllBets ? 'Show my bets only' : 'Show all bets'}
               >
                 <Filter size={14} />
-                {showOnlyMyBets ? `My bets (${myBetsCount})` : 'My bets'}
+                {showAllBets ? 'All Bets' : `My Bets (${myBetsCount})`}
               </button>
             </div>
             <div className="card-body" style={{ padding: 0 }}>
               {displayedBets.length === 0 ? (
                 <div className="empty-state" style={{ padding: 40 }}>
                   <Lightbulb />
-                  <h3>{showOnlyMyBets ? 'No bets assigned to you' : 'No active bets'}</h3>
-                  <p>{showOnlyMyBets ? 'Create a bet or get assigned to one' : 'Create a bet in a domain to get started'}</p>
+                  <h3>{!showAllBets ? 'No bets assigned to you' : 'No active bets'}</h3>
+                  <p>{!showAllBets ? 'Create a bet or get assigned to one' : 'Create a bet in a domain to get started'}</p>
                 </div>
               ) : (
                 <DndContext

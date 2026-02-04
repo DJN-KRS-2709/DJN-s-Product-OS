@@ -140,7 +140,7 @@ function DraggableTask({ task, id, onTaskClick }) {
   )
 }
 
-function DroppableColumn({ id, title, icon: Icon, color, tasks, children }) {
+function DroppableColumn({ id, title, icon: Icon, color, tasks, children, emptyMessage }) {
   const { isOver, setNodeRef } = useDroppable({ id })
 
   return (
@@ -159,7 +159,7 @@ function DroppableColumn({ id, title, icon: Icon, color, tasks, children }) {
         {children}
         {tasks.length === 0 && (
           <div className="task-column-empty">
-            Drop tasks here
+            {emptyMessage || 'Drop tasks here'}
           </div>
         )}
       </div>
@@ -174,16 +174,22 @@ function TaskBoard({ refreshKey, currentUser, demoMode }) {
   const [editContent, setEditContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [activeTask, setActiveTask] = useState(null)
-  const [showMyTasks, setShowMyTasks] = useState(false)
+  const [showAllTasks, setShowAllTasks] = useState(() => {
+    try {
+      return localStorage.getItem('pm-os-filter-tasks') === 'true'
+    } catch {
+      return false // default: show my tasks
+    }
+  })
   const [error, setError] = useState(null)
 
   // Memoize filtered tasks to avoid recalculation on every render
   const filteredTasks = useMemo(() => {
     const filterTasks = (taskList) => {
-      if (!showMyTasks || !currentUser) return taskList
+      if (showAllTasks || !currentUser) return taskList
       const userLower = currentUser.toLowerCase()
       return taskList.filter(task => {
-        if (!task.owner) return false
+        if (!task.owner) return false // hide unowned in "my items"
         const ownerLower = task.owner.toLowerCase()
         return ownerLower.includes(userLower) || userLower.includes(ownerLower)
       })
@@ -196,7 +202,7 @@ function TaskBoard({ refreshKey, currentUser, demoMode }) {
       done: filterTasks(tasks.done),
       parkingLot: filterTasks(tasks.parkingLot)
     }
-  }, [tasks, showMyTasks, currentUser])
+  }, [tasks, showAllTasks, currentUser])
 
   const handleTaskClick = useCallback((task) => {
     // Build a prompt for Claude based on the task
@@ -537,12 +543,16 @@ What should I focus on first?`
         <h2>Task Board</h2>
         <div className="toolbar-actions">
           <button
-            className={`btn ${showMyTasks ? 'active' : ''}`}
-            onClick={() => setShowMyTasks(!showMyTasks)}
-            title={showMyTasks ? 'Show all tasks' : 'Show my tasks only'}
+            className={`btn ${!showAllTasks ? 'active' : ''}`}
+            onClick={() => {
+              const newValue = !showAllTasks
+              setShowAllTasks(newValue)
+              try { localStorage.setItem('pm-os-filter-tasks', newValue ? 'true' : 'false') } catch {}
+            }}
+            title={showAllTasks ? 'Show my tasks only' : 'Show all tasks'}
           >
             <Filter size={14} />
-            {showMyTasks ? 'My Tasks' : 'All Tasks'}
+            {showAllTasks ? 'All Tasks' : 'My Tasks'}
           </button>
           <button className="btn" onClick={handleEdit}>
             Edit Tasks
@@ -565,6 +575,7 @@ What should I focus on first?`
                 icon={col.icon}
                 color={col.color}
                 tasks={filteredTasks[col.key]}
+                emptyMessage={!showAllTasks && currentUser ? 'No tasks assigned to you' : 'Drop tasks here'}
               >
                 {filteredTasks[col.key].map((task, idx) => (
                   <div key={task.id} data-tour={col.key === 'inProgress' && idx === 0 ? 'task-first' : undefined}>
