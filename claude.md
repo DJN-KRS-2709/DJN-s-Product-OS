@@ -59,7 +59,7 @@ The app's content (domains, bets, goals, tasks, etc.) is stored in a **separate 
 
 1. **Git repo mode** (for local development with git access):
    ```bash
-   WORKSPACE_REPO=ghe.spotify.net:jamals/pm-workspace.git
+   WORKSPACE_REPO=ghe.spotify.net:jamals/workspace.git
    ```
    - On startup, clones repo to `workspace-data/` (or pulls if already present)
    - Content changes are automatically committed and pushed (5-second debounce)
