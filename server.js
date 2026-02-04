@@ -59,15 +59,27 @@ function scheduleCommitAndPush() {
 const GCP_PROJECT = process.env.GCP_PROJECT || 'fine-pm-em-staff';
 let secretManagerClient = null;
 let secretManagerAvailable = true; // Assume available until proven otherwise
+let secretManagerCooldownUntil = 0; // Timestamp when cooldown ends
+const SECRET_MANAGER_COOLDOWN_MS = 30000; // 30 second cooldown after failure
 
 function getSecretManagerClient() {
-  if (!secretManagerAvailable) return null;
+  // Check if we're in cooldown period
+  if (!secretManagerAvailable) {
+    if (Date.now() < secretManagerCooldownUntil) {
+      return null;
+    }
+    // Cooldown expired, try again
+    console.log('Secret Manager cooldown expired, retrying...');
+    secretManagerAvailable = true;
+  }
+
   if (!secretManagerClient) {
     try {
       secretManagerClient = new SecretManagerServiceClient();
     } catch (e) {
       console.log('Secret Manager not available, falling back to local storage');
       secretManagerAvailable = false;
+      secretManagerCooldownUntil = Date.now() + SECRET_MANAGER_COOLDOWN_MS;
       return null;
     }
   }
@@ -87,8 +99,9 @@ async function withTimeout(promise, ms, fallback = null) {
   } catch (e) {
     clearTimeout(timeoutId);
     if (e.message === 'Timeout') {
-      console.log('Secret Manager request timed out');
+      console.log('Secret Manager request timed out, cooling down for 30s');
       secretManagerAvailable = false;
+      secretManagerCooldownUntil = Date.now() + SECRET_MANAGER_COOLDOWN_MS;
     }
     return fallback;
   }
