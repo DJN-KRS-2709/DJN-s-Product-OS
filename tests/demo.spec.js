@@ -34,6 +34,13 @@ test.describe('PM OS Demo', () => {
       // Click continue
       await page.click('button:has-text("Continue")');
       await page.waitForTimeout(1500);
+
+      // Dismiss onboarding tour if it appears
+      const tourClose = page.locator('.tour-close');
+      if (await tourClose.isVisible({ timeout: 2000 }).catch(() => false)) {
+        await tourClose.click();
+        await page.waitForTimeout(500);
+      }
     }
 
     // Dashboard tour
@@ -75,6 +82,13 @@ test.describe('PM OS Demo', () => {
       await page.waitForTimeout(1500);
     }
 
+    // Dismiss onboarding tour if it appears
+    const tourClose = page.locator('.tour-close');
+    if (await tourClose.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await tourClose.click();
+      await page.waitForTimeout(500);
+    }
+
     // Go to Reports
     await page.goto('/reports');
     await page.waitForTimeout(2000);
@@ -99,6 +113,13 @@ test.describe('PM OS Demo', () => {
       await page.fill('input[type="text"], input', 'demo-user');
       await page.click('button:has-text("Continue")');
       await page.waitForTimeout(1500);
+    }
+
+    // Dismiss onboarding tour if it appears
+    const tourClose = page.locator('.tour-close');
+    if (await tourClose.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await tourClose.click();
+      await page.waitForTimeout(500);
     }
 
     // Go to Metrics
@@ -129,6 +150,13 @@ test.describe('PM OS Demo', () => {
       await page.fill('input[type="text"], input', 'demo-user');
       await page.click('button:has-text("Continue")');
       await page.waitForTimeout(1500);
+    }
+
+    // Dismiss onboarding tour if it appears
+    const tourClose = page.locator('.tour-close');
+    if (await tourClose.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await tourClose.click();
+      await page.waitForTimeout(500);
     }
 
     // Go to Tasks

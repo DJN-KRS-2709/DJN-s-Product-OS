@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// Helper to bypass setup wizard
+// Helper to bypass setup wizard and onboarding tour
 async function setupUser(page) {
   await page.goto('/');
 
@@ -12,6 +12,17 @@ async function setupUser(page) {
     await page.click('button:has-text("Continue")');
     // Wait for setup to complete
     await page.waitForTimeout(1000);
+  }
+
+  // Dismiss onboarding tour if it appears
+  const tourOverlay = page.locator('.tour-overlay');
+  if (await tourOverlay.isVisible({ timeout: 2000 }).catch(() => false)) {
+    // Click the X button to skip tour
+    const closeBtn = page.locator('.tour-close');
+    if (await closeBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await closeBtn.click();
+      await page.waitForTimeout(500);
+    }
   }
 }
 
@@ -124,8 +135,10 @@ test.describe('PM OS App', () => {
   });
 
   test.describe('API Endpoints', () => {
+    const API_BASE = 'http://localhost:3001';
+
     test('report preview endpoint returns data', async ({ request }) => {
-      const response = await request.get('/api/report/preview');
+      const response = await request.get(`${API_BASE}/api/report/preview`);
       expect(response.status()).toBe(200);
 
       const data = await response.json();
@@ -134,7 +147,7 @@ test.describe('PM OS App', () => {
     });
 
     test('reports contain required fields', async ({ request }) => {
-      const response = await request.get('/api/report/preview');
+      const response = await request.get(`${API_BASE}/api/report/preview`);
       const data = await response.json();
 
       if (data.reports.length > 0) {
@@ -146,7 +159,7 @@ test.describe('PM OS App', () => {
     });
 
     test('jira status endpoint works', async ({ request }) => {
-      const response = await request.get('/api/jira/status?user=testuser');
+      const response = await request.get(`${API_BASE}/api/jira/status?user=testuser`);
       expect(response.status()).toBe(200);
 
       const data = await response.json();

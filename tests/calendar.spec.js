@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// Helper to bypass setup wizard
+// Helper to bypass setup wizard and onboarding tour
 async function setupUser(page) {
   await page.goto('/');
   const setupWizard = page.locator('text=Welcome to Product OS');
@@ -8,6 +8,17 @@ async function setupUser(page) {
     await page.fill('input[type="text"], input', 'testuser');
     await page.click('button:has-text("Continue")');
     await page.waitForTimeout(1000);
+  }
+
+  // Dismiss onboarding tour if it appears
+  const tourOverlay = page.locator('.tour-overlay');
+  if (await tourOverlay.isVisible({ timeout: 2000 }).catch(() => false)) {
+    // Click the X button to skip tour
+    const closeBtn = page.locator('.tour-close');
+    if (await closeBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await closeBtn.click();
+      await page.waitForTimeout(500);
+    }
   }
 }
 
@@ -27,9 +38,17 @@ test.describe('Calendar Page', () => {
   test('shows loading state initially', async ({ page }) => {
     await page.goto('/calendar');
 
-    // Brief loading state should appear
-    const loadingOrContent = page.locator('text=Loading, text=Connect, .calendar-grid');
-    await expect(loadingOrContent.first()).toBeVisible({ timeout: 5000 });
+    // Brief loading state should appear - check for any of these elements
+    const loading = page.locator('text=Loading');
+    const connect = page.locator('text=Connect');
+    const calendarGrid = page.locator('.calendar-grid');
+
+    const hasLoading = await loading.isVisible({ timeout: 3000 }).catch(() => false);
+    const hasConnect = await connect.isVisible({ timeout: 1000 }).catch(() => false);
+    const hasCalendar = await calendarGrid.isVisible({ timeout: 1000 }).catch(() => false);
+
+    // One of these should be visible
+    expect(hasLoading || hasConnect || hasCalendar).toBe(true);
   });
 
   test('shows connect prompt when not authenticated', async ({ page }) => {
@@ -49,8 +68,10 @@ test.describe('Calendar Page', () => {
 });
 
 test.describe('Calendar OAuth API', () => {
+  const API_BASE = 'http://localhost:3001';
+
   test('auth status endpoint returns response', async ({ request }) => {
-    const response = await request.get('/api/auth/google/status?user=testuser');
+    const response = await request.get(`${API_BASE}/api/auth/google/status?user=testuser`);
     expect(response.status()).toBe(200);
 
     const data = await response.json();
@@ -60,7 +81,7 @@ test.describe('Calendar OAuth API', () => {
 
   test('auth endpoint redirects to Google OAuth', async ({ request }) => {
     // This should redirect to Google's OAuth page
-    const response = await request.get('/api/auth/google?user=testuser', {
+    const response = await request.get(`${API_BASE}/api/auth/google?user=testuser`, {
       maxRedirects: 0 // Don't follow redirects
     });
 
@@ -72,11 +93,11 @@ test.describe('Calendar OAuth API', () => {
   });
 
   test('logout endpoint works', async ({ request }) => {
-    const response = await request.post('/api/auth/google/logout?user=testuser');
+    const response = await request.post(`${API_BASE}/api/auth/google/logout?user=testuser`);
     expect(response.status()).toBe(200);
 
     // After logout, status should show not authenticated
-    const statusResponse = await request.get('/api/auth/google/status?user=testuser');
+    const statusResponse = await request.get(`${API_BASE}/api/auth/google/status?user=testuser`);
     const data = await statusResponse.json();
     expect(data.authenticated).toBe(false);
   });

@@ -14,7 +14,7 @@ test.use({
 
 test.setTimeout(90000);
 
-// Helper to bypass setup wizard
+// Helper to bypass setup wizard and onboarding tour
 async function setupUser(page) {
   await page.goto('/');
   const setupWizard = page.locator('text=Welcome to Product OS');
@@ -23,6 +23,16 @@ async function setupUser(page) {
     await page.waitForTimeout(500);
     await page.click('button:has-text("Continue")');
     await page.waitForTimeout(1500);
+  }
+
+  // Dismiss onboarding tour if it appears
+  const tourOverlay = page.locator('.tour-overlay');
+  if (await tourOverlay.isVisible({ timeout: 2000 }).catch(() => false)) {
+    const closeBtn = page.locator('.tour-close');
+    if (await closeBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await closeBtn.click();
+      await page.waitForTimeout(500);
+    }
   }
 }
 
