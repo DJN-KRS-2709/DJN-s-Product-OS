@@ -75,6 +75,19 @@ function runSafe(cmd, options = {}) {
   }
 }
 
+// Retry a function with exponential backoff
+async function retry(fn, { retries = 3, delay = 5000, label = 'operation' } = {}) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt === retries) throw err;
+      console.log(`      Retry ${attempt}/${retries} for ${label}: ${err.message}`);
+      await new Promise(r => setTimeout(r, delay * attempt));
+    }
+  }
+}
+
 function readPackageVersion() {
   const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
   return pkg.version;
@@ -238,12 +251,10 @@ async function main() {
     console.log('      [DRY RUN] Would create release:', tag);
     console.log('      [DRY RUN] Would upload:', dmgFiles.map(f => path.basename(f)).join(', '));
   } else {
-    // Create release and upload files
     const releaseBody = `${releaseNotes}\n\n---\n\n${changelog}`;
-    const dmgArgs = dmgFiles.map(f => `"${f}"`).join(' ');
 
+    // Step 3a: Delete existing release if it exists
     try {
-      // Delete existing release if it exists
       runSafe(`gh release delete ${tag} --repo ${GHE_REPO} --yes`, { env: ghEnv });
       runSafe(`git tag -d ${tag}`);
       runSafe(`git push origin :refs/tags/${tag}`);
@@ -251,17 +262,48 @@ async function main() {
       // Tag may not exist, that's ok
     }
 
-    // Create new release - use notes file to avoid escaping issues
+    // Step 3b: Create release as DRAFT first (no assets)
+    console.log('      Creating draft release...');
     const notesFile = path.join(projectRoot, '.release-notes.tmp');
     fs.writeFileSync(notesFile, releaseBody);
 
     try {
-      const releaseCmd = `gh release create ${tag} ${dmgArgs} --repo ${GHE_REPO} --title "PM OS ${tag}" --notes-file "${notesFile}"`;
-      run(releaseCmd, { stdio: 'inherit', env: ghEnv });
+      const createCmd = `gh release create ${tag} --repo ${GHE_REPO} --title "PM OS ${tag}" --notes-file "${notesFile}" --draft`;
+      run(createCmd, { stdio: 'inherit', env: ghEnv });
     } finally {
-      // Clean up temp file
       if (fs.existsSync(notesFile)) fs.unlinkSync(notesFile);
     }
+
+    // Step 3c: Upload assets with retry logic
+    console.log('      Uploading DMG files (this may take a few minutes)...');
+    for (const dmgFile of dmgFiles) {
+      const fileName = path.basename(dmgFile);
+      console.log(`      Uploading ${fileName}...`);
+      await retry(
+        () => {
+          run(`gh release upload ${tag} "${dmgFile}" --repo ${GHE_REPO} --clobber`, { stdio: 'inherit', env: ghEnv });
+        },
+        { retries: 3, delay: 10000, label: fileName }
+      );
+    }
+
+    // Step 3d: Verify all assets were uploaded
+    console.log('      Verifying uploads...');
+    const assetsJson = runSafe(`gh release view ${tag} --repo ${GHE_REPO} --json assets`, { env: ghEnv });
+    const assets = assetsJson ? JSON.parse(assetsJson).assets : [];
+    const uploadedNames = assets.map(a => a.name);
+    const expectedNames = dmgFiles.map(f => path.basename(f));
+    const missing = expectedNames.filter(n => !uploadedNames.includes(n));
+
+    if (missing.length > 0) {
+      console.error(`\nError: Missing assets after upload: ${missing.join(', ')}`);
+      console.error('Release left as draft. Re-run to retry.');
+      process.exit(1);
+    }
+
+    // Step 3e: Publish the release (remove draft status)
+    console.log('      Publishing release...');
+    run(`gh release edit ${tag} --repo ${GHE_REPO} --draft=false`, { env: ghEnv });
 
     console.log(`      Created: ${gheReleaseUrl}`);
   }
