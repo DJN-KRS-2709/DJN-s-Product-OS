@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Download PM OS</title>
+  <title>Install PM OS</title>
   <style>
     * {
       margin: 0;
@@ -23,48 +23,8 @@
     }
 
     .container {
-      max-width: 500px;
+      max-width: 560px;
       text-align: center;
-    }
-
-    .step-indicator {
-      display: flex;
-      justify-content: center;
-      gap: 12px;
-      margin-bottom: 40px;
-    }
-
-    .step {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 600;
-      font-size: 16px;
-    }
-
-    .step.active {
-      background: #4f46e5;
-      color: white;
-    }
-
-    .step.done {
-      background: #22c55e;
-      color: white;
-    }
-
-    .step.pending {
-      background: rgba(255,255,255,0.1);
-      color: rgba(255,255,255,0.5);
-    }
-
-    .step-line {
-      width: 40px;
-      height: 2px;
-      background: rgba(255,255,255,0.2);
-      align-self: center;
     }
 
     h1 {
@@ -76,46 +36,73 @@
     .subtitle {
       color: rgba(255,255,255,0.7);
       font-size: 16px;
-      margin-bottom: 40px;
+      margin-bottom: 32px;
       line-height: 1.5;
     }
 
-    .download-buttons {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-bottom: 40px;
+    .install-box {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
     }
 
-    .download-btn {
+    .install-box h2 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 16px;
+      color: rgba(255,255,255,0.9);
+    }
+
+    .install-command {
       display: flex;
       align-items: center;
-      justify-content: center;
+      background: rgba(0,0,0,0.3);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 8px;
+      padding: 4px 4px 4px 16px;
       gap: 12px;
-      padding: 16px 24px;
+    }
+
+    .install-command code {
+      font-family: 'SF Mono', Monaco, 'Courier New', monospace;
+      font-size: 12px;
+      color: #22c55e;
+      flex: 1;
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .copy-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
       background: #4f46e5;
       color: white;
-      text-decoration: none;
-      border-radius: 12px;
-      font-size: 16px;
-      font-weight: 500;
-      transition: all 0.2s;
-    }
-
-    .download-btn:hover {
-      background: #4338ca;
-      transform: translateY(-2px);
-    }
-
-    .download-btn svg {
-      width: 24px;
-      height: 24px;
-    }
-
-    .download-btn .size {
-      opacity: 0.7;
+      border: none;
+      border-radius: 6px;
       font-size: 14px;
-      margin-left: auto;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .copy-btn:hover {
+      background: #4338ca;
+    }
+
+    .copy-btn.copied {
+      background: #22c55e;
+    }
+
+    .copy-btn svg {
+      width: 16px;
+      height: 16px;
     }
 
     .instructions {
@@ -172,30 +159,9 @@
       font-size: 13px;
     }
 
-    .terminal-icon {
-      display: inline-block;
-      width: 16px;
-      height: 16px;
-      background: #333;
-      border-radius: 3px;
-      vertical-align: middle;
-      margin-right: 4px;
-      position: relative;
-    }
-
-    .terminal-icon::before {
-      content: ">";
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      font-size: 10px;
-      color: #0f0;
-    }
-
     .highlight {
-      background: rgba(34, 197, 94, 0.2);
-      border: 1px solid rgba(34, 197, 94, 0.3);
+      background: rgba(79, 70, 229, 0.2);
+      border: 1px solid rgba(79, 70, 229, 0.3);
       border-radius: 8px;
       padding: 12px 16px;
       margin-top: 16px;
@@ -207,7 +173,7 @@
     .highlight svg {
       width: 20px;
       height: 20px;
-      color: #22c55e;
+      color: #a78bfa;
       flex-shrink: 0;
     }
 
@@ -216,67 +182,65 @@
       color: rgba(255,255,255,0.9);
     }
 
-    .arch-note {
+    .back-link {
+      margin-top: 24px;
+    }
+
+    .back-link a {
       color: rgba(255,255,255,0.6);
       font-size: 14px;
-      margin-top: 8px;
+      text-decoration: none;
+    }
+
+    .back-link a:hover {
+      color: white;
+      text-decoration: underline;
     }
 
     @media (max-width: 500px) {
       h1 { font-size: 24px; }
-      .download-btn { padding: 14px 20px; }
+      .install-command code { font-size: 11px; }
     }
   </style>
 </head>
 <body>
   <div class="container">
-    <div class="step-indicator">
-      <div class="step done">✓</div>
-      <div class="step-line"></div>
-      <div class="step active">2</div>
-      <div class="step-line"></div>
-      <div class="step pending">3</div>
-    </div>
-
-    <h1>Download PM OS</h1>
+    <h1>Install PM OS</h1>
     <p class="subtitle">
-      Click the download button for your Mac, then return to the terminal.
+      Run the install script in Terminal to get started.
     </p>
 
-    <div class="download-buttons">
-      <a href="https://ghe.spotify.net/jamals/pm-os/releases/latest/download/PM.OS-arm64.dmg" class="download-btn" id="arm64-btn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-          <polyline points="7 10 12 15 17 10"/>
-          <line x1="12" y1="15" x2="12" y2="3"/>
-        </svg>
-        <span>Apple Silicon (M1/M2/M3)</span>
-        <span class="size">~370 MB</span>
-      </a>
-      <a href="https://ghe.spotify.net/jamals/pm-os/releases/latest/download/PM.OS-x64.dmg" class="download-btn" id="x64-btn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-          <polyline points="7 10 12 15 17 10"/>
-          <line x1="12" y1="15" x2="12" y2="3"/>
-        </svg>
-        <span>Intel Mac</span>
-        <span class="size">~330 MB</span>
-      </a>
+    <div class="install-box">
+      <h2>Copy and paste into Terminal</h2>
+      <div class="install-command">
+        <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/jamalsenouci/static/main/install.sh | bash -s -- "https://ghe.spotify.net/jamals/pm-os/releases/download/v1.0.0" --workspace-ssh "git@ghe.spotify.net:jamals/workspace.git" --gh-host "ghe.spotify.net" --gh-repo "jamals/workspace"</code>
+        <button class="copy-btn" onclick="copyCommand()" title="Copy to clipboard">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          <span class="copy-text">Copy</span>
+        </button>
+      </div>
     </div>
 
     <div class="instructions">
-      <h2>After downloading</h2>
+      <h2>What the script does</h2>
       <div class="instruction-step">
         <div class="instruction-num">1</div>
-        <div class="instruction-text">Wait for the download to complete</div>
+        <div class="instruction-text">Downloads and installs PM OS for your Mac architecture</div>
       </div>
       <div class="instruction-step">
         <div class="instruction-num">2</div>
-        <div class="instruction-text">Go back to your <strong>Terminal</strong> window</div>
+        <div class="instruction-text">Clones your workspace repository</div>
       </div>
       <div class="instruction-step">
         <div class="instruction-num">3</div>
-        <div class="instruction-text">The installer will detect the download and continue automatically</div>
+        <div class="instruction-text">Configures GitHub CLI authentication</div>
+      </div>
+      <div class="instruction-step">
+        <div class="instruction-num">4</div>
+        <div class="instruction-text">Launches PM OS ready to use</div>
       </div>
 
       <div class="highlight">
@@ -285,27 +249,28 @@
           <path d="M12 16v-4"/>
           <path d="M12 8h.01"/>
         </svg>
-        <span>Don't close the Terminal — it's waiting for your download!</span>
+        <span>The script handles everything — no manual DMG installation needed.</span>
       </div>
+    </div>
+
+    <div class="back-link">
+      <a href="/">&larr; Back to PM OS</a>
     </div>
   </div>
 
   <script>
-    // Auto-detect architecture and highlight the right button
-    (function() {
-      // Check if we can detect Apple Silicon
-      // This is a best-effort detection
-      const isAppleSilicon = navigator.userAgent.includes('Mac') &&
-        (navigator.userAgent.includes('ARM') ||
-         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 0));
-
-      // For now, just highlight Apple Silicon as it's most common for new Macs
-      const arm64Btn = document.getElementById('arm64-btn');
-      const x64Btn = document.getElementById('x64-btn');
-
-      // Add "Recommended" tag based on detection
-      // Since JS detection isn't reliable, we just make both options clear
-    })();
+    function copyCommand() {
+      const cmd = 'curl -fsSL https://raw.githubusercontent.com/jamalsenouci/static/main/install.sh | bash -s -- "https://ghe.spotify.net/jamals/pm-os/releases/download/v1.0.0" --workspace-ssh "git@ghe.spotify.net:jamals/workspace.git" --gh-host "ghe.spotify.net" --gh-repo "jamals/workspace"';
+      navigator.clipboard.writeText(cmd).then(() => {
+        const btn = document.querySelector('.copy-btn');
+        btn.classList.add('copied');
+        btn.querySelector('.copy-text').textContent = 'Copied!';
+        setTimeout(() => {
+          btn.classList.remove('copied');
+          btn.querySelector('.copy-text').textContent = 'Copy';
+        }, 2000);
+      });
+    }
   </script>
 </body>
 </html>
