@@ -2652,6 +2652,37 @@ a.nav-item {
   background: rgba(63, 185, 80, 0.3);
 }
 
+/* Update Description Button */
+.report-update-desc-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.report-update-desc-btn:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
+.report-update-desc-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.report-update-desc-btn svg.spinner {
+  animation: spin 1s linear infinite;
+}
+
 /* Groove Linking Modal */
 .groove-modal-overlay {
   position: fixed;

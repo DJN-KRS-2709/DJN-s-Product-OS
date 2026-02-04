@@ -2170,6 +2170,137 @@ Return only the refined update text, no explanations.`;
   }
 });
 
+// Update Jira epic description from bet documents
+app.post('/api/jira/update-description', express.json(), async (req, res) => {
+  const { betPath, jiraTicket, user } = req.body;
+
+  if (!betPath || !jiraTicket || !user) {
+    return res.status(400).json({ error: 'betPath, jiraTicket, and user are required' });
+  }
+
+  // Load Jira token
+  const jiraToken = await loadJiraToken(user);
+  if (!jiraToken) {
+    return res.status(401).json({ error: 'Jira not configured. Please add your API token.' });
+  }
+
+  // Load OpenAI API key
+  await loadOpenAiSecret();
+  if (!openaiApiKey) {
+    return res.status(500).json({ error: 'AI service not configured' });
+  }
+
+  try {
+    // Read all bet documents
+    const safeReadFile = async (filePath) => {
+      try {
+        return await getFileContent(filePath);
+      } catch (e) {
+        return '';
+      }
+    };
+
+    const statusContent = await safeReadFile(`${betPath}/status.md`);
+    const hypothesisContent = await safeReadFile(`${betPath}/hypothesis.md`);
+    const problemContent = await safeReadFile(`${betPath}/problem_frame.md`);
+    const prdContent = await safeReadFile(`${betPath}/prd.md`);
+
+    // Extract bet name from path
+    const betName = betPath.split('/').pop();
+
+    // Generate description using AI
+    const prompt = `You are a senior product manager writing a Jira epic description. Generate a concise description (~150-200 words) that summarizes the bet for stakeholders and team members.
+
+Bet Name: ${betName}
+
+Status file:
+${statusContent || 'Not available'}
+
+Hypothesis:
+${hypothesisContent || 'Not available'}
+
+Problem Frame:
+${problemContent || 'Not available'}
+
+PRD:
+${prdContent || 'Not available'}
+
+Guidelines:
+- Start with a clear problem statement (1-2 sentences)
+- Include the hypothesis or approach (1-2 sentences)
+- Mention success criteria or expected outcomes
+- Keep it scannable and concise
+- Use plain text only - no markdown, no bullet points, no headers
+- Write in complete sentences, flowing prose
+- Assume the reader has context about the domain but not this specific bet
+
+Write only the description text, nothing else.`;
+
+    const aiResponse = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        max_tokens: 500,
+        temperature: 0.7,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!aiResponse.ok) {
+      const errorText = await aiResponse.text();
+      throw new Error(`AI Gateway error: ${aiResponse.status} - ${errorText}`);
+    }
+
+    const aiData = await aiResponse.json();
+    const generatedDescription = aiData.choices[0].message.content.trim();
+
+    // Convert plain text to Jira ADF format
+    const adfDescription = {
+      type: 'doc',
+      version: 1,
+      content: generatedDescription.split('\n\n').map(paragraph => ({
+        type: 'paragraph',
+        content: [{ type: 'text', text: paragraph }]
+      }))
+    };
+
+    // Update Jira epic description
+    const jiraEmail = `${user}@spotify.com`;
+    const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+
+    const jiraResponse = await fetch(`${JIRA_BASE_URL}/rest/api/3/issue/${jiraTicket}`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Basic ${auth}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        fields: {
+          description: adfDescription
+        }
+      })
+    });
+
+    if (!jiraResponse.ok) {
+      const errorText = await jiraResponse.text();
+      throw new Error(`Jira API error: ${jiraResponse.status} - ${errorText}`);
+    }
+
+    res.json({
+      success: true,
+      description: generatedDescription,
+      message: 'Epic description updated'
+    });
+  } catch (e) {
+    console.error('Error updating Jira description:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Groove API endpoints
 app.get('/api/groove/details', async (req, res) => {
   const { initiativeId, dodId } = req.query;

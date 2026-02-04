@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut, Link2, Search, Plus, Sparkles, Edit3, RotateCcw } from 'lucide-react'
+import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut, Link2, Search, Plus, Sparkles, Edit3, RotateCcw, RefreshCw } from 'lucide-react'
 
 // Demo reports for onboarding tour
 const DEMO_REPORTS = [
@@ -93,6 +93,10 @@ function ReportPage({ currentUser, demoMode }) {
 
   // Groove linking modal state
   const [grooveModal, setGrooveModal] = useState(null) // { report, searchQuery, results, searching, selected }
+
+  // Description update state
+  const [updatingDescription, setUpdatingDescription] = useState(null) // reportId being updated
+  const [descriptionSuccess, setDescriptionSuccess] = useState(null) // reportId that just succeeded
 
   // Jira authentication state
   const [jiraAuthenticated, setJiraAuthenticated] = useState(false)
@@ -193,6 +197,37 @@ function ReportPage({ currentUser, demoMode }) {
       setError('Failed to refine update: ' + e.message)
     } finally {
       setRefiningReport(null)
+    }
+  }
+
+  // Update Jira epic description from bet documents
+  const updateDescription = async (report) => {
+    if (!report.jiraTicket) return
+    setUpdatingDescription(report.id)
+    setDescriptionSuccess(null)
+    try {
+      // Convert statusPath to betPath (remove /status.md and leading slash)
+      const betPath = report.statusPath.replace('/status.md', '').replace(/^\//, '')
+      const response = await fetch('/api/jira/update-description', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          betPath,
+          jiraTicket: report.jiraTicket,
+          user: currentUser
+        })
+      })
+      const data = await response.json()
+      if (data.success) {
+        setDescriptionSuccess(report.id)
+        setTimeout(() => setDescriptionSuccess(null), 3000)
+      } else if (data.error) {
+        setError(data.error)
+      }
+    } catch (e) {
+      setError('Failed to update description: ' + e.message)
+    } finally {
+      setUpdatingDescription(null)
     }
   }
 
@@ -583,6 +618,23 @@ function ReportPage({ currentUser, demoMode }) {
                           <Link2 size={12} />
                         )}
                         Link to Groove
+                      </button>
+                    )}
+                    {report.jiraTicket && (
+                      <button
+                        onClick={() => updateDescription(report)}
+                        className="report-update-desc-btn"
+                        disabled={updatingDescription === report.id}
+                        title="Update epic description from bet docs"
+                      >
+                        {updatingDescription === report.id ? (
+                          <Loader2 size={12} className="spinner" />
+                        ) : descriptionSuccess === report.id ? (
+                          <Check size={12} />
+                        ) : (
+                          <RefreshCw size={12} />
+                        )}
+                        {descriptionSuccess === report.id ? 'Updated' : 'Sync Desc'}
                       </button>
                     )}
                   </div>
