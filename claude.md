@@ -1153,3 +1153,46 @@ Use a new Initiative when:
 - Work that may become a Company Bet
 - Cross-cutting work that doesn't fit under INIT-816
 
+---
+
+## Bet Brief Deployment (Snow)
+
+Active bets can have a **product docs viewer** — a static HTML site that renders bet markdown files in a polished UI.
+
+### What is Snow?
+
+Snow is Spotify's static site hosting platform. Sites are deployed to `https://snow.spotify.net/s/<site-name>`.
+
+### Deploying a Bet Brief
+
+To deploy a bet's docs viewer to Snow:
+
+```bash
+snow deploy -n "<bet-name>" -b "<path-to-bet-directory>" --no-build -y
+```
+
+**Example:**
+```bash
+snow deploy -n "self-serve-adjustments" -b "/Users/jamals/workspace/domains/adjustments/01_active_bets/self-serve adjustments" --no-build -y
+```
+
+**Result:** `https://snow.spotify.net/s/self-serve-adjustments`
+
+### CLI Options
+
+| Flag | Purpose |
+|------|---------|
+| `-n <name>` | Site name (used in URL) |
+| `-b <path>` | Path to directory containing `index.html` |
+| `--no-build` | Skip build step (we have static HTML) |
+| `-y` | Skip confirmation prompts |
+| `-r` / `--review` | Deploy to review environment (7-day TTL) |
+
+### Creating a Bet Brief Viewer
+
+The bet directory should contain an `index.html` that:
+1. Lists all bet markdown files in a sidebar
+2. Fetches and renders markdown using marked.js
+3. Shows key metrics and external links (Jira, Groove)
+
+See `domains/adjustments/01_active_bets/self-serve adjustments/index.html` as a reference implementation.
