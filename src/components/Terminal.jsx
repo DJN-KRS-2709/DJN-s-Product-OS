@@ -20,12 +20,15 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const pendingPromptRef = useRef(initialPrompt)
   const outputBufferRef = useRef('')
   const promptTimeoutRef = useRef(null)
+  const hasInitializedRef = useRef(false)
   const [isLoading, setIsLoading] = useState(true)
   const [connectionError, setConnectionError] = useState(null)
 
-  // Initialize terminal and WebSocket once on mount
+  // Initialize terminal and WebSocket when first visible
   useEffect(() => {
-    if (!containerRef.current || terminalRef.current) return
+    // Only initialize once, and only when visible (container has dimensions)
+    if (!containerRef.current || terminalRef.current || hasInitializedRef.current || !isVisible) return
+    hasInitializedRef.current = true
 
     const terminal = new XTerm({
       theme: {
@@ -67,12 +70,12 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
     terminal.open(containerRef.current)
     terminalRef.current = terminal
 
-    // Fit terminal to container - delay slightly to ensure container has dimensions
+    // Fit after a short delay to ensure container has dimensions
     setTimeout(() => {
       if (fitAddon && containerRef.current) {
         fitAddon.fit()
       }
-    }, 100)
+    }, 50)
 
     // Handle input - send to WebSocket
     terminal.onData((data) => {
@@ -271,7 +274,7 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
       terminalRef.current = null
       fitAddonRef.current = null
     }
-  }, []) // Empty dependency - only run once on mount
+  }, [isVisible]) // Run when visibility changes, but hasInitializedRef ensures we only init once
 
   // Handle resize when visible
   useEffect(() => {
@@ -294,12 +297,15 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
 
     window.addEventListener('resize', handleResize)
 
-    // Fit immediately when becoming visible
+    // Fit immediately when becoming visible, then again after a short delay
+    // to ensure the container has its final dimensions after display transition
     requestAnimationFrame(handleResize)
+    const delayedFit = setTimeout(handleResize, 50)
 
     return () => {
       resizeObserver.disconnect()
       window.removeEventListener('resize', handleResize)
+      clearTimeout(delayedFit)
     }
   }, [isVisible])
 
