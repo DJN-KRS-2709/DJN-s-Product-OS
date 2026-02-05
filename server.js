@@ -2951,8 +2951,8 @@ app.get('/api/auth/slack/callback', async (req, res) => {
 app.get('/api/auth/slack/status', async (req, res) => {
   const username = req.query.user || req.headers['x-pm-user'];
 
-  // Force retry loading secrets if nothing is available
-  if (!slackUserToken && !slackClientId) {
+  // Force retry loading secrets if any are missing
+  if (!slackUserToken || !slackClientId || !slackClientSecret) {
     await loadSlackSecrets(true);
   }
 
