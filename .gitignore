@@ -40,6 +40,7 @@ public/downloads/
 # Cache and temp files
 .pm-os/metrics-cache/
 .pm-os/python-*.py
+.pm-os/analytics/*.json
 
 # Python
 __pycache__/

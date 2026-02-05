@@ -865,6 +865,14 @@ a.nav-item {
   box-shadow: var(--shadow-md), 0 0 12px rgba(88, 166, 255, 0.3);
 }
 
+.btn:disabled,
+.btn.primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
+}
+
 /* Button variants (hyphenated class names) */
 .btn-primary {
   background: linear-gradient(135deg, #0969da 0%, #0550ae 100%);
@@ -1979,6 +1987,57 @@ a.nav-item {
 
 .theme-toggle-track.active .theme-toggle-thumb {
   transform: translateX(16px);
+}
+
+/* Sidebar Footer */
+.sidebar-footer {
+  margin-top: auto;
+  padding: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.sidebar-footer .nav-item.settings-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: all 0.15s ease;
+}
+
+.sidebar-footer .nav-item.settings-link:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.sidebar-footer .nav-item.settings-link.active {
+  background: var(--bg-secondary);
+  color: var(--accent-blue);
+}
+
+.sidebar-footer .nav-item.settings-link span {
+  flex: 1;
+}
+
+.theme-indicator {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-indicator.dark {
+  background: rgba(130, 80, 223, 0.15);
+  color: var(--accent-purple);
+}
+
+.theme-indicator.light {
+  background: rgba(207, 106, 0, 0.15);
+  color: var(--accent-amber);
 }
 
 /* User Prompt Modal */
@@ -3262,6 +3321,29 @@ a.nav-item {
   background: rgba(248, 81, 73, 0.1);
   border: 1px solid rgba(248, 81, 73, 0.3);
   color: var(--accent-red);
+}
+
+.slack-pending-approval-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  background: rgba(207, 106, 0, 0.1);
+  border: 1px solid rgba(207, 106, 0, 0.25);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+}
+
+.slack-pending-approval-banner svg {
+  color: var(--accent-amber);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.slack-pending-approval-banner strong {
+  color: var(--text-primary);
 }
 
 /* Duplicate warning modal */
