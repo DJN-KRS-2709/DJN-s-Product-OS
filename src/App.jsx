@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom'
+import { useAnalytics } from './hooks/useAnalytics'
 import Sidebar from './components/Sidebar'
 import UserPrompt from './components/UserPrompt'
 import OnboardingTour from './components/OnboardingTour'
@@ -16,6 +17,7 @@ const FolderBrowser = lazy(() => import('./components/FolderBrowser'))
 const CalendarPage = lazy(() => import('./components/CalendarPage'))
 const UpdatesPage = lazy(() => import('./components/UpdatesPage'))
 const MetricsPage = lazy(() => import('./components/MetricsPage'))
+const AnalyticsPage = lazy(() => import('./components/AnalyticsPage'))
 const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
 
@@ -61,6 +63,9 @@ function App() {
   })
   const navigate = useNavigate()
   const location = useLocation()
+
+  // Initialize analytics tracking
+  const { trackFeature, trackClick } = useAnalytics({ user: currentUser || 'anonymous' })
 
   const handleSetUser = (username) => {
     safeLocalStorage.setItem(CURRENT_USER_KEY, username)
@@ -196,6 +201,7 @@ function App() {
               <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
               <Route path="/updates" element={<UpdatesPage currentUser={currentUser} demoMode={showTour} />} />
               <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
+              <Route path="/analytics" element={<AnalyticsPage currentUser={currentUser} />} />
               <Route path="/draw" element={<ExcalidrawPage />} />
               <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
               <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />

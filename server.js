@@ -591,6 +591,53 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 
+// Users excluded from analytics tracking
+const ANALYTICS_EXCLUDED_USERS = ['anonymous', 'demo-user', 'testuser'];
+function isExcludedAnalyticsUser(user) {
+  if (!user) return true;
+  const lowerUser = user.toLowerCase();
+  return ANALYTICS_EXCLUDED_USERS.some(excluded => lowerUser === excluded || lowerUser.startsWith('test'));
+}
+
+// Analytics middleware - track API response times
+app.use((req, res, next) => {
+  // Skip analytics endpoints to avoid recursion
+  if (req.path.startsWith('/api/analytics')) {
+    return next();
+  }
+
+  const startTime = Date.now();
+
+  res.on('finish', () => {
+    // Only track API calls
+    if (!req.path.startsWith('/api/')) return;
+
+    const duration = Date.now() - startTime;
+    const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+
+    // Skip excluded users
+    if (isExcludedAnalyticsUser(user)) return;
+
+    bufferAnalyticsEvent({
+      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+      type: 'api_call',
+      action: 'response',
+      target: `${req.method} ${req.path}`,
+      metadata: {
+        duration,
+        statusCode: res.statusCode,
+        method: req.method
+      },
+      user,
+      sessionId: req.headers['x-pm-session'] || null,
+      timestamp: Date.now(),
+      date: new Date().toISOString().split('T')[0]
+    });
+  });
+
+  next();
+});
+
 // SSE clients for live updates (using Set for O(1) add/delete)
 const clients = new Set();
 
@@ -1396,6 +1443,13 @@ app.post('/api/domains/:domain/goals', async (req, res) => {
 const PM_OS_DIR = path.join(__dirname, '.pm-os');
 const METRICS_PRODUCTS_FILE = path.join(PM_OS_DIR, 'metrics-products.json');
 const SENT_MESSAGES_FILE = path.join(PM_OS_DIR, 'sent-messages.json');
+const ANALYTICS_DIR = path.join(PM_OS_DIR, 'analytics');
+const ANALYTICS_EVENTS_FILE = path.join(ANALYTICS_DIR, 'events.json');
+
+// Analytics event buffer for batching writes
+let analyticsEventBuffer = [];
+let analyticsFlushTimeout = null;
+const ANALYTICS_FLUSH_INTERVAL = 5000; // 5 seconds
 
 // Ensure PM OS config directory exists
 async function ensurePmOsDir() {
@@ -1420,6 +1474,61 @@ async function loadSentMessages() {
 async function saveSentMessages(data) {
   await ensurePmOsDir();
   await fs.writeFile(SENT_MESSAGES_FILE, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+// Analytics directory and data helpers
+async function ensureAnalyticsDir() {
+  try {
+    await fs.mkdir(ANALYTICS_DIR, { recursive: true });
+  } catch (e) {
+    // Directory already exists
+  }
+}
+
+async function loadAnalyticsEvents() {
+  try {
+    await ensureAnalyticsDir();
+    const content = await fs.readFile(ANALYTICS_EVENTS_FILE, 'utf-8');
+    return JSON.parse(content);
+  } catch (e) {
+    return { events: [] };
+  }
+}
+
+async function saveAnalyticsEvents(data) {
+  await ensureAnalyticsDir();
+  await fs.writeFile(ANALYTICS_EVENTS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+async function appendAnalyticsEvents(newEvents) {
+  const data = await loadAnalyticsEvents();
+  data.events.push(...newEvents);
+  // Keep only last 30 days of events to prevent unbounded growth
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  data.events = data.events.filter(e => e.timestamp > cutoff);
+  await saveAnalyticsEvents(data);
+}
+
+function flushAnalyticsBuffer() {
+  if (analyticsEventBuffer.length === 0) return;
+  const eventsToFlush = [...analyticsEventBuffer];
+  analyticsEventBuffer = [];
+  appendAnalyticsEvents(eventsToFlush).catch(e => {
+    console.error('Failed to flush analytics events:', e);
+  });
+}
+
+function scheduleAnalyticsFlush() {
+  if (analyticsFlushTimeout) return;
+  analyticsFlushTimeout = setTimeout(() => {
+    analyticsFlushTimeout = null;
+    flushAnalyticsBuffer();
+  }, ANALYTICS_FLUSH_INTERVAL);
+}
+
+function bufferAnalyticsEvent(event) {
+  analyticsEventBuffer.push(event);
+  scheduleAnalyticsFlush();
 }
 
 // Create a content hash for similarity checking
@@ -1447,6 +1556,275 @@ app.post('/api/metrics/products', async (req, res) => {
     res.json({ success: true });
   } catch (e) {
     console.error('Failed to save metrics products:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ============================================
+// Analytics API
+// ============================================
+
+// Record a single analytics event
+app.post('/api/analytics/event', async (req, res) => {
+  try {
+    const { type, action, target, metadata, sessionId } = req.body;
+    const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+
+    // Skip excluded users
+    if (isExcludedAnalyticsUser(user)) {
+      return res.json({ success: true, id: 'skipped', excluded: true });
+    }
+
+    const event = {
+      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+      type: type || 'custom',
+      action: action || 'unknown',
+      target: target || '',
+      metadata: metadata || {},
+      user,
+      sessionId: sessionId || null,
+      timestamp: Date.now(),
+      date: new Date().toISOString().split('T')[0]
+    };
+
+    bufferAnalyticsEvent(event);
+    res.json({ success: true, id: event.id });
+  } catch (e) {
+    console.error('Error recording analytics event:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Record batch of analytics events
+app.post('/api/analytics/events', async (req, res) => {
+  try {
+    const { events } = req.body;
+    const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+
+    // Skip excluded users
+    if (isExcludedAnalyticsUser(user)) {
+      return res.json({ success: true, count: 0, excluded: true });
+    }
+
+    if (!Array.isArray(events)) {
+      return res.status(400).json({ error: 'events must be an array' });
+    }
+
+    const processedEvents = events.map(e => ({
+      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+      type: e.type || 'custom',
+      action: e.action || 'unknown',
+      target: e.target || '',
+      metadata: e.metadata || {},
+      user: e.user || user,
+      sessionId: e.sessionId || null,
+      timestamp: e.timestamp || Date.now(),
+      date: e.date || new Date().toISOString().split('T')[0]
+    }));
+
+    processedEvents.forEach(e => bufferAnalyticsEvent(e));
+    res.json({ success: true, count: processedEvents.length });
+  } catch (e) {
+    console.error('Error recording analytics events:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Session tracking
+app.post('/api/analytics/session', async (req, res) => {
+  try {
+    const { action, sessionId } = req.body;
+    const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+
+    // Skip excluded users
+    if (isExcludedAnalyticsUser(user)) {
+      return res.json({ success: true, excluded: true });
+    }
+
+    if (!['start', 'heartbeat', 'end'].includes(action)) {
+      return res.status(400).json({ error: 'action must be start, heartbeat, or end' });
+    }
+
+    const event = {
+      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+      type: 'session',
+      action,
+      target: sessionId || '',
+      metadata: {},
+      user,
+      sessionId,
+      timestamp: Date.now(),
+      date: new Date().toISOString().split('T')[0]
+    };
+
+    bufferAnalyticsEvent(event);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('Error recording session:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get analytics summary
+app.get('/api/analytics/summary', async (req, res) => {
+  try {
+    const days = parseInt(req.query.days) || 7;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    // Flush buffer first to include recent events
+    flushAnalyticsBuffer();
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    const data = await loadAnalyticsEvents();
+    const events = data.events.filter(e => e.timestamp >= cutoff);
+
+    // Calculate summary stats
+    const pageViews = events.filter(e => e.type === 'page_view').length;
+    const interactions = events.filter(e => e.type === 'feature_usage' || e.type === 'click').length;
+    const apiCalls = events.filter(e => e.type === 'api_call').length;
+    const uniqueUsers = new Set(events.map(e => e.user)).size;
+    const sessions = events.filter(e => e.type === 'session' && e.action === 'start').length;
+
+    // API stats
+    const apiEvents = events.filter(e => e.type === 'api_call');
+    const avgLatency = apiEvents.length > 0
+      ? Math.round(apiEvents.reduce((sum, e) => sum + (e.metadata?.duration || 0), 0) / apiEvents.length)
+      : 0;
+    const errorCount = apiEvents.filter(e => (e.metadata?.statusCode || 200) >= 400).length;
+
+    res.json({
+      days,
+      pageViews,
+      interactions,
+      apiCalls,
+      uniqueUsers,
+      sessions,
+      avgLatency,
+      errorRate: apiCalls > 0 ? ((errorCount / apiCalls) * 100).toFixed(1) : 0
+    });
+  } catch (e) {
+    console.error('Error getting analytics summary:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get page view breakdown
+app.get('/api/analytics/pageviews', async (req, res) => {
+  try {
+    const days = parseInt(req.query.days) || 7;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    const data = await loadAnalyticsEvents();
+    const pageViews = data.events.filter(e => e.type === 'page_view' && e.timestamp >= cutoff);
+
+    // Group by date
+    const byDate = {};
+    pageViews.forEach(e => {
+      const date = e.date || new Date(e.timestamp).toISOString().split('T')[0];
+      byDate[date] = (byDate[date] || 0) + 1;
+    });
+
+    // Group by page
+    const byPage = {};
+    pageViews.forEach(e => {
+      const page = e.target || 'unknown';
+      byPage[page] = (byPage[page] || 0) + 1;
+    });
+
+    // Sort by date
+    const dateData = Object.entries(byDate)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count }));
+
+    // Sort pages by count (descending)
+    const pageData = Object.entries(byPage)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 10)
+      .map(([page, count]) => ({ page, count }));
+
+    res.json({ byDate: dateData, byPage: pageData });
+  } catch (e) {
+    console.error('Error getting pageviews:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get API performance stats
+app.get('/api/analytics/api-performance', async (req, res) => {
+  try {
+    const days = parseInt(req.query.days) || 7;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    const data = await loadAnalyticsEvents();
+    const apiCalls = data.events.filter(e => e.type === 'api_call' && e.timestamp >= cutoff);
+
+    // Group by endpoint
+    const byEndpoint = {};
+    apiCalls.forEach(e => {
+      const endpoint = e.target || 'unknown';
+      if (!byEndpoint[endpoint]) {
+        byEndpoint[endpoint] = { durations: [], errors: 0, count: 0 };
+      }
+      byEndpoint[endpoint].count++;
+      byEndpoint[endpoint].durations.push(e.metadata?.duration || 0);
+      if ((e.metadata?.statusCode || 200) >= 400) {
+        byEndpoint[endpoint].errors++;
+      }
+    });
+
+    // Calculate stats per endpoint
+    const endpoints = Object.entries(byEndpoint)
+      .map(([endpoint, stats]) => {
+        const durations = stats.durations.sort((a, b) => a - b);
+        const avg = Math.round(durations.reduce((a, b) => a + b, 0) / durations.length);
+        const p95Index = Math.floor(durations.length * 0.95);
+        const p95 = durations[p95Index] || avg;
+
+        return {
+          endpoint,
+          count: stats.count,
+          avgLatency: avg,
+          p95Latency: p95,
+          errorRate: ((stats.errors / stats.count) * 100).toFixed(1)
+        };
+      })
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 20);
+
+    res.json({ endpoints });
+  } catch (e) {
+    console.error('Error getting API performance:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get feature usage stats
+app.get('/api/analytics/features', async (req, res) => {
+  try {
+    const days = parseInt(req.query.days) || 7;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    const data = await loadAnalyticsEvents();
+    const features = data.events.filter(e =>
+      (e.type === 'feature_usage' || e.type === 'click') && e.timestamp >= cutoff
+    );
+
+    // Group by feature name
+    const byFeature = {};
+    features.forEach(e => {
+      const feature = e.target || 'unknown';
+      byFeature[feature] = (byFeature[feature] || 0) + 1;
+    });
+
+    // Sort by count (descending)
+    const featureData = Object.entries(byFeature)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 15)
+      .map(([feature, count]) => ({ feature, count }));
+
+    res.json({ features: featureData });
+  } catch (e) {
+    console.error('Error getting feature usage:', e);
     res.status(500).json({ error: e.message });
   }
 });
@@ -4430,24 +4808,13 @@ async function loadDbtCatalog(forceRefresh = false) {
 }
 
 // Generate SQL from metric and semantic model definition
-function generateDbtSql(metric, semanticModel, options = {}) {
+function generateDbtSql(metric, semanticModel, options = {}, catalog = null) {
   const {
     dimensions = [],
     timeGrain = 'month',
     dateRange = 'last_12_months',
     filters = []
   } = options;
-
-  // Find the measure for this metric
-  const measureName = metric.type_params?.measure;
-  if (!measureName) {
-    throw new Error(`Metric ${metric.name} does not have a measure defined`);
-  }
-
-  const measure = semanticModel.measures?.find(m => m.name === measureName);
-  if (!measure) {
-    throw new Error(`Measure ${measureName} not found in semantic model ${semanticModel.name}`);
-  }
 
   // Get the time dimension from semantic model defaults
   const timeDimension = semanticModel.defaults?.agg_time_dimension || 'created_date';
@@ -4469,16 +4836,14 @@ function generateDbtSql(metric, semanticModel, options = {}) {
     'max': 'MAX'
   };
 
-  const aggFunc = aggMap[measure.agg] || 'COUNT';
-  const isCountDistinct = measure.agg === 'count_distinct';
-
-  // Generate aggregation expression
-  let aggExpr;
-  if (isCountDistinct) {
-    aggExpr = `COUNT(DISTINCT ${measure.expr})`;
-  } else {
-    aggExpr = `${aggFunc}(${measure.expr})`;
-  }
+  // Helper to generate aggregation expression for a measure
+  const getAggExpr = (measure) => {
+    const aggFunc = aggMap[measure.agg] || 'COUNT';
+    if (measure.agg === 'count_distinct') {
+      return `COUNT(DISTINCT ${measure.expr})`;
+    }
+    return `${aggFunc}(${measure.expr})`;
+  };
 
   // Map time grain to BigQuery functions
   const grainMap = {
@@ -4515,8 +4880,44 @@ function generateDbtSql(metric, semanticModel, options = {}) {
     }
   }
 
-  // Add metric
-  selectParts.push(`  ${aggExpr} AS ${metric.name}`);
+  // Handle derived metrics vs simple metrics
+  if (metric.type === 'derived' && catalog) {
+    // Derived metrics: get all referenced metrics and their measures
+    const referencedMetrics = metric.type_params?.metrics || [];
+    const measureAggregations = {};
+
+    for (const refMetric of referencedMetrics) {
+      const refMetricDef = catalog.metrics?.find(m => m.name === refMetric.name);
+      if (refMetricDef && refMetricDef.type === 'simple') {
+        const measureName = refMetricDef.type_params?.measure;
+        const measure = semanticModel.measures?.find(m => m.name === measureName);
+        if (measure) {
+          measureAggregations[refMetric.name] = getAggExpr(measure);
+        }
+      }
+    }
+
+    // Build the derived expression by replacing metric names with their aggregations
+    let derivedExpr = metric.type_params?.expr || '';
+    for (const [metricName, aggExpr] of Object.entries(measureAggregations)) {
+      derivedExpr = derivedExpr.replace(new RegExp(`\\b${metricName}\\b`, 'g'), aggExpr);
+    }
+
+    selectParts.push(`  ${derivedExpr} AS ${metric.name}`);
+  } else {
+    // Simple metrics: single measure
+    const measureName = metric.type_params?.measure;
+    if (!measureName) {
+      throw new Error(`Metric ${metric.name} does not have a measure defined`);
+    }
+
+    const measure = semanticModel.measures?.find(m => m.name === measureName);
+    if (!measure) {
+      throw new Error(`Measure ${measureName} not found in semantic model ${semanticModel.name}`);
+    }
+
+    selectParts.push(`  ${getAggExpr(measure)} AS ${metric.name}`);
+  }
 
   // Build WHERE clause
   const whereParts = [dateFilter];
@@ -4550,7 +4951,7 @@ ORDER BY ${orderByParts.join(', ')}`;
   return sql;
 }
 
-// Find semantic model for a metric
+// Find semantic model for a metric (handles both simple and derived)
 function findSemanticModelForMetric(catalog, metricName) {
   const metric = catalog.metrics?.find(m => m.name === metricName);
   if (!metric) {
@@ -4558,16 +4959,32 @@ function findSemanticModelForMetric(catalog, metricName) {
   }
 
   // Simple metrics have a measure that maps to a semantic model
-  const measureName = metric.type_params?.measure;
-  if (!measureName) {
+  if (metric.type === 'simple') {
+    const measureName = metric.type_params?.measure;
+    if (!measureName) {
+      return { metric, semanticModel: null };
+    }
+
+    // Find the semantic model that contains this measure
+    for (const sm of catalog.semanticModels || []) {
+      if (sm.measures?.some(m => m.name === measureName)) {
+        return { metric, semanticModel: sm };
+      }
+    }
     return { metric, semanticModel: null };
   }
 
-  // Find the semantic model that contains this measure
-  for (const sm of catalog.semanticModels || []) {
-    if (sm.measures?.some(m => m.name === measureName)) {
-      return { metric, semanticModel: sm };
+  // Derived metrics reference other metrics - find the semantic model from referenced metrics
+  if (metric.type === 'derived') {
+    const referencedMetrics = metric.type_params?.metrics || [];
+    if (referencedMetrics.length === 0) {
+      return { metric, semanticModel: null };
     }
+
+    // Get semantic model from first referenced metric
+    const firstRef = referencedMetrics[0];
+    const { semanticModel } = findSemanticModelForMetric(catalog, firstRef.name);
+    return { metric, semanticModel };
   }
 
   return { metric, semanticModel: null };
@@ -4637,7 +5054,7 @@ app.post('/api/metrics/dbt/query', async (req, res) => {
       timeGrain,
       dateRange,
       filters
-    });
+    }, catalog);
 
     res.json({
       sql,
@@ -4678,7 +5095,7 @@ app.post('/api/metrics/dbt/execute', async (req, res) => {
       timeGrain,
       dateRange,
       filters
-    });
+    }, catalog);
 
     // Execute against BigQuery
     const bigquery = new BigQuery({
