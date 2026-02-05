@@ -117,7 +117,7 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
                   // Send prompt with double newline to ensure submission
                   wsRef.current.send(JSON.stringify({ type: 'input', data: prompt + '\n\n' }))
                 }
-              }, 3000) // Fallback after 3 seconds if detection patterns don't match
+              }, 1500) // Fallback after 1.5 seconds if detection patterns don't match
             }
           }, 500)
         }
@@ -140,10 +140,13 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
           // Claude Code shows various patterns when ready for input
           // Check for common Claude CLI ready indicators
           const buffer = outputBufferRef.current
-          const recentBuffer = buffer.slice(-100)
+          const recentBuffer = buffer.slice(-200)
           const isClaudeReady = buffer.includes('Tips for getting started') ||
                                buffer.includes('What would you like to do?') ||
                                buffer.includes('How can I help') ||
+                               buffer.includes('claude-code-guide') ||
+                               recentBuffer.includes('╭') ||
+                               recentBuffer.includes('│') ||
                                />\s*$/.test(recentBuffer) ||
                                /╭─/.test(recentBuffer) ||
                                /\$\s*$/.test(recentBuffer) ||
@@ -164,7 +167,7 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
                 // Send prompt with double newline to ensure submission
                 wsRef.current.send(JSON.stringify({ type: 'input', data: prompt + '\n\n' }))
               }
-            }, 300)
+            }, 100)
           }
         }
       }

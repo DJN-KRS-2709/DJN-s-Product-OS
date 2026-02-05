@@ -3950,12 +3950,8 @@ wss.on('connection', async (ws) => {
 
   console.log(`[Session ${sessionId}] Terminal started (PID: ${ptyProcess.pid}, cwd: ${workingDir})`);
 
-  // Auto-start Claude CLI after a brief delay for shell initialization
-  setTimeout(() => {
-    if (process.env.ANTHROPIC_API_KEY) {
-      ptyProcess.write('claude\n');
-    }
-  }, 500);
+  // Note: Claude CLI auto-start is handled by the client when opening via tasks/prepare
+  // The client sends startupCommand='claude' which is more reliable
 
   // Send PTY output to WebSocket
   ptyProcess.onData((data) => {
