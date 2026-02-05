@@ -74,8 +74,8 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
             if (!lastNotifiedRef.current.has(msgKey)) {
               lastNotifiedRef.current.add(msgKey)
 
-              // Only notify if not on Slack page
-              if (currentView !== 'slack') {
+              // Only notify if not on Updates page
+              if (currentView !== 'updates') {
                 new Notification(`New ${msg.type === 'dm' ? 'DM' : 'mention'} from ${msg.userName}`, {
                   body: msg.text,
                   icon: '/logo.svg',
@@ -104,9 +104,9 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
     return () => clearInterval(interval)
   }, [currentUser, notificationsEnabled, currentView])
 
-  // Mark as seen when navigating to Slack
+  // Mark as seen when navigating to Updates page
   useEffect(() => {
-    if (currentView === 'slack' && currentUser && slackUnread > 0) {
+    if (currentView === 'updates' && currentUser && slackUnread > 0) {
       fetch(`/api/slack/mark-seen?user=${encodeURIComponent(currentUser)}`, { method: 'POST' })
         .then(() => setSlackUnread(0))
         .catch((err) => {
@@ -180,20 +180,12 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           Calendar
         </div>
         <div
-          className={`nav-item ${currentView === 'report' ? 'active' : ''}`}
-          onClick={() => onNavigate('/report')}
-          data-tour="reports"
+          className={`nav-item ${currentView === 'updates' ? 'active' : ''}`}
+          onClick={() => onNavigate('/updates')}
+          data-tour="updates"
         >
           <Send />
-          Reports
-        </div>
-        <div
-          className={`nav-item ${currentView === 'slack' ? 'active' : ''}`}
-          onClick={() => onNavigate('/slack')}
-          data-tour="slack"
-        >
-          <MessageSquare />
-          Slack
+          Updates
           {slackUnread > 0 && (
             <span className="nav-badge">{slackUnread > 9 ? '9+' : slackUnread}</span>
           )}
