@@ -105,7 +105,7 @@ const TOUR_STEPS = [
     content: 'All bets are listed here with their Jira and Groove links. Unlinked bets show "Link to Groove".',
     icon: FileText,
     position: 'right',
-    route: '/report',
+    route: '/updates',
     terminalOpen: false
   },
   {
@@ -116,7 +116,7 @@ const TOUR_STEPS = [
     content: 'Click "Link to Groove" on any bet to connect it. This creates a DoD + Epic that auto-syncs to Jira.',
     icon: Link,
     position: 'right',
-    route: '/report',
+    route: '/updates',
     terminalOpen: false
   },
   {
@@ -127,7 +127,7 @@ const TOUR_STEPS = [
     content: 'Select bets and click "Send Updates" to post status updates as Jira comments. Use "Dry Run" to preview.',
     icon: Send,
     position: 'right',
-    route: '/report',
+    route: '/updates',
     terminalOpen: false
   },
   {
@@ -165,9 +165,9 @@ const TOUR_STEPS = [
   },
   {
     id: 'slack-nav',
-    target: '[data-tour="slack"]',
-    title: 'Slack Messages',
-    content: 'See DMs and mentions in one place. Let\'s take a look.',
+    target: '[data-tour="updates"]',
+    title: 'Updates',
+    content: 'Send updates to Slack and Jira. See DMs and mentions in one place. Let\'s take a look.',
     icon: MessageSquare,
     position: 'right',
     route: '/',
@@ -176,12 +176,12 @@ const TOUR_STEPS = [
   {
     id: 'slack-inbox',
     target: '[data-tour="slack-inbox"]',
-    fallbackTarget: '[data-tour="slack"]',
+    fallbackTarget: '[data-tour="updates"]',
     title: 'Your Inbox',
     content: 'Recent DMs and mentions appear here. Click any message to expand and reply.',
     icon: MessageSquare,
     position: 'right',
-    route: '/slack',
+    route: '/updates',
     terminalOpen: false
   },
   {
@@ -192,7 +192,7 @@ const TOUR_STEPS = [
     content: 'Click a message to expand it, then "Suggest Reply" to have Claude draft a response using context from your bets.',
     icon: Sparkles,
     position: 'right',
-    route: '/slack',
+    route: '/updates',
     terminalOpen: true,
     action: 'click-slack-message'
   },
