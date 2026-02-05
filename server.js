@@ -1446,6 +1446,11 @@ const SENT_MESSAGES_FILE = path.join(PM_OS_DIR, 'sent-messages.json');
 const ANALYTICS_DIR = path.join(PM_OS_DIR, 'analytics');
 const ANALYTICS_EVENTS_FILE = path.join(ANALYTICS_DIR, 'events.json');
 
+// BigQuery analytics configuration
+const ANALYTICS_BQ_DATASET = 'pm_os_analytics';
+const ANALYTICS_BQ_TABLE = 'events';
+let bigqueryClient = null;
+
 // Analytics event buffer for batching writes
 let analyticsEventBuffer = [];
 let analyticsFlushTimeout = null;
@@ -1509,13 +1514,48 @@ async function appendAnalyticsEvents(newEvents) {
   await saveAnalyticsEvents(data);
 }
 
+async function streamEventsToBigQuery(events) {
+  try {
+    if (!bigqueryClient) {
+      bigqueryClient = new BigQuery({ projectId: GCP_PROJECT });
+    }
+
+    const rows = events.map(e => ({
+      id: e.id,
+      type: e.type,
+      action: e.action,
+      target: e.target,
+      metadata: JSON.stringify(e.metadata || {}),
+      user: e.user,
+      session_id: e.sessionId,
+      timestamp: new Date(e.timestamp).toISOString(),
+      date: e.date
+    }));
+
+    await bigqueryClient
+      .dataset(ANALYTICS_BQ_DATASET)
+      .table(ANALYTICS_BQ_TABLE)
+      .insert(rows);
+
+    console.log(`Streamed ${rows.length} events to BigQuery`);
+  } catch (error) {
+    // Log but don't throw - BigQuery failures shouldn't block local storage
+    console.error('Failed to stream to BigQuery:', error.message);
+  }
+}
+
 function flushAnalyticsBuffer() {
   if (analyticsEventBuffer.length === 0) return;
   const eventsToFlush = [...analyticsEventBuffer];
   analyticsEventBuffer = [];
+
+  // Write to local JSON (existing behavior)
   appendAnalyticsEvents(eventsToFlush).catch(e => {
     console.error('Failed to flush analytics events:', e);
   });
+
+  // Stream to BigQuery (new behavior)
+  streamEventsToBigQuery(eventsToFlush);
 }
 
 function scheduleAnalyticsFlush() {
