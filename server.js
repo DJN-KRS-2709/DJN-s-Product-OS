@@ -296,65 +296,114 @@ const slackAuthMode = new Map();
 let openaiApiKey = process.env.OPENAI_API_KEY || null;
 const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
-// Load Slack credentials from Secret Manager (with timeout)
-async function loadSlackSecrets() {
+// Local file paths for Slack secrets (fallback when Secret Manager unavailable)
+const SLACK_TOKEN_LOCAL_PATH = path.join(__dirname, '.slack-bot-token');
+const SLACK_CLIENT_ID_LOCAL_PATH = path.join(__dirname, '.slack-client-id');
+const SLACK_CLIENT_SECRET_LOCAL_PATH = path.join(__dirname, '.slack-client-secret');
+
+// Load Slack credentials from Secret Manager (with timeout and local fallback)
+async function loadSlackSecrets(forceRetry = false) {
+  // If force retry, reset cooldown
+  if (forceRetry && !secretManagerAvailable) {
+    console.log('Slack secrets: Force retry, resetting Secret Manager cooldown');
+    secretManagerAvailable = true;
+  }
+
   const client = getSecretManagerClient();
-  if (!client) return;
 
   // Load Slack Bot User Token (for token mode)
   if (!slackUserToken) {
-    try {
-      const result = await withTimeout(
-        client.accessSecretVersion({
-          name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
-        }),
-        5000
-      );
-      if (result) {
-        const [version] = result;
-        slackUserToken = version.payload.data.toString('utf8');
-        console.log('Loaded Slack bot user token from Secret Manager');
+    // Try Secret Manager first
+    if (client) {
+      try {
+        const result = await withTimeout(
+          client.accessSecretVersion({
+            name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
+          }),
+          8000
+        );
+        if (result) {
+          const [version] = result;
+          slackUserToken = version.payload.data.toString('utf8');
+          console.log('Loaded Slack bot user token from Secret Manager');
+          // Save locally as backup
+          try { await fs.writeFile(SLACK_TOKEN_LOCAL_PATH, slackUserToken, 'utf8'); } catch {}
+        }
+      } catch (e) {
+        if (e.code !== 5) console.log('Could not load Slack bot user token:', e.message);
       }
-    } catch (e) {
-      if (e.code !== 5) console.log('Could not load Slack bot user token:', e.message);
+    }
+    // Try local fallback
+    if (!slackUserToken) {
+      try {
+        const local = await fs.readFile(SLACK_TOKEN_LOCAL_PATH, 'utf8');
+        if (local?.trim()) {
+          slackUserToken = local.trim();
+          console.log('Loaded Slack bot user token from local file');
+        }
+      } catch {}
     }
   }
 
   // Load Slack Client ID (for OAuth mode)
   if (!slackClientId) {
-    try {
-      const result = await withTimeout(
-        client.accessSecretVersion({
-          name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
-        }),
-        5000
-      );
-      if (result) {
-        const [version] = result;
-        slackClientId = version.payload.data.toString('utf8');
-        console.log('Loaded Slack client ID from Secret Manager');
+    if (client) {
+      try {
+        const result = await withTimeout(
+          client.accessSecretVersion({
+            name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
+          }),
+          8000
+        );
+        if (result) {
+          const [version] = result;
+          slackClientId = version.payload.data.toString('utf8');
+          console.log('Loaded Slack client ID from Secret Manager');
+          try { await fs.writeFile(SLACK_CLIENT_ID_LOCAL_PATH, slackClientId, 'utf8'); } catch {}
+        }
+      } catch (e) {
+        if (e.code !== 5) console.log('Could not load Slack client ID:', e.message);
       }
-    } catch (e) {
-      if (e.code !== 5) console.log('Could not load Slack client ID:', e.message);
+    }
+    if (!slackClientId) {
+      try {
+        const local = await fs.readFile(SLACK_CLIENT_ID_LOCAL_PATH, 'utf8');
+        if (local?.trim()) {
+          slackClientId = local.trim();
+          console.log('Loaded Slack client ID from local file');
+        }
+      } catch {}
     }
   }
 
   // Load Slack Client Secret (for OAuth mode)
   if (!slackClientSecret) {
-    try {
-      const result = await withTimeout(
-        client.accessSecretVersion({
-          name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
-        }),
-        5000
-      );
-      if (result) {
-        const [version] = result;
-        slackClientSecret = version.payload.data.toString('utf8');
-        console.log('Loaded Slack client secret from Secret Manager');
+    if (client) {
+      try {
+        const result = await withTimeout(
+          client.accessSecretVersion({
+            name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
+          }),
+          8000
+        );
+        if (result) {
+          const [version] = result;
+          slackClientSecret = version.payload.data.toString('utf8');
+          console.log('Loaded Slack client secret from Secret Manager');
+          try { await fs.writeFile(SLACK_CLIENT_SECRET_LOCAL_PATH, slackClientSecret, 'utf8'); } catch {}
+        }
+      } catch (e) {
+        if (e.code !== 5) console.log('Could not load Slack client secret:', e.message);
       }
-    } catch (e) {
-      if (e.code !== 5) console.log('Could not load Slack client secret:', e.message);
+    }
+    if (!slackClientSecret) {
+      try {
+        const local = await fs.readFile(SLACK_CLIENT_SECRET_LOCAL_PATH, 'utf8');
+        if (local?.trim()) {
+          slackClientSecret = local.trim();
+          console.log('Loaded Slack client secret from local file');
+        }
+      } catch {}
     }
   }
 }
@@ -2820,10 +2869,18 @@ app.post('/api/groove/link', express.json(), async (req, res) => {
 });
 
 // Slack OAuth routes
-app.get('/api/auth/slack', (req, res) => {
+app.get('/api/auth/slack', async (req, res) => {
+  // Force retry loading secrets if not available
+  if (!slackClientId || !slackClientSecret) {
+    console.log('Slack OAuth: Secrets not loaded, attempting force retry...');
+    await loadSlackSecrets(true);
+  }
+
   if (!slackClientId || !slackClientSecret) {
     return res.status(500).json({
-      error: 'Slack OAuth not configured. Add slack-client-id and slack-client-secret to Secret Manager or set environment variables.'
+      error: 'Slack OAuth not configured',
+      details: 'Could not load Slack client credentials from Secret Manager or local files',
+      hint: 'Add SLACK_CLIENT_ID and SLACK_CLIENT_SECRET to Secret Manager, set environment variables, or create .slack-client-id and .slack-client-secret files'
     });
   }
 
@@ -2893,6 +2950,12 @@ app.get('/api/auth/slack/callback', async (req, res) => {
 
 app.get('/api/auth/slack/status', async (req, res) => {
   const username = req.query.user || req.headers['x-pm-user'];
+
+  // Force retry loading secrets if nothing is available
+  if (!slackUserToken && !slackClientId) {
+    await loadSlackSecrets(true);
+  }
+
   const currentMode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
 
   // Check what modes are available
@@ -2932,6 +2995,11 @@ app.post('/api/auth/slack/mode', async (req, res) => {
 
   if (mode !== 'token' && mode !== 'oauth') {
     return res.status(400).json({ error: 'Mode must be "token" or "oauth"' });
+  }
+
+  // Force retry loading secrets if the requested mode isn't available
+  if ((mode === 'token' && !slackUserToken) || (mode === 'oauth' && (!slackClientId || !slackClientSecret))) {
+    await loadSlackSecrets(true);
   }
 
   // Validate mode is available

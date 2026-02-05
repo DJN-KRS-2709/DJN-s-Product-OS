@@ -46,3 +46,6 @@ __pycache__/
 *.pyc
 requirements.txt
 .google-oauth-secret
+.slack-bot-token
+.slack-client-id
+.slack-client-secret
