@@ -115,10 +115,6 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
     }
   }, [currentView, currentUser, slackUnread])
 
-  const toggleTheme = () => {
-    setIsDark(prev => !prev)
-  }
-
   const toggleDomain = (domain) => {
     setExpandedDomains(prev => ({
       ...prev,
@@ -197,14 +193,6 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         >
           <BarChart3 />
           Metrics
-        </div>
-        <div
-          className={`nav-item ${currentView === 'settings' ? 'active' : ''}`}
-          onClick={() => onNavigate('/settings')}
-          data-tour="settings"
-        >
-          <Settings />
-          Settings
         </div>
         <div
           className={`nav-item ${currentView === 'draw' ? 'active' : ''}`}
@@ -319,11 +307,17 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         </div>
       </div>
 
-      <div className="theme-toggle" onClick={toggleTheme}>
-        {isDark ? <Sun size={16} /> : <Moon size={16} />}
-        <span>{isDark ? 'Light mode' : 'Dark mode'}</span>
-        <div className={`theme-toggle-track ${isDark ? 'active' : ''}`}>
-          <div className="theme-toggle-thumb" />
+      <div className="sidebar-footer">
+        <div
+          className={`nav-item settings-link ${currentView === 'settings' ? 'active' : ''}`}
+          onClick={() => onNavigate('/settings')}
+          data-tour="settings"
+        >
+          <Settings />
+          <span>Settings</span>
+          <div className={`theme-indicator ${isDark ? 'dark' : 'light'}`}>
+            {isDark ? <Moon size={12} /> : <Sun size={12} />}
+          </div>
         </div>
       </div>
     </aside>

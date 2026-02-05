@@ -1981,6 +1981,57 @@ a.nav-item {
   transform: translateX(16px);
 }
 
+/* Sidebar Footer */
+.sidebar-footer {
+  margin-top: auto;
+  padding: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.sidebar-footer .nav-item.settings-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: all 0.15s ease;
+}
+
+.sidebar-footer .nav-item.settings-link:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.sidebar-footer .nav-item.settings-link.active {
+  background: var(--bg-secondary);
+  color: var(--accent-blue);
+}
+
+.sidebar-footer .nav-item.settings-link span {
+  flex: 1;
+}
+
+.theme-indicator {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-indicator.dark {
+  background: rgba(130, 80, 223, 0.15);
+  color: var(--accent-purple);
+}
+
+.theme-indicator.light {
+  background: rgba(207, 106, 0, 0.15);
+  color: var(--accent-amber);
+}
+
 /* User Prompt Modal */
 .user-prompt-overlay {
   position: fixed;
