@@ -48,3 +48,20 @@ if (content.includes(originalCode)) {
 } else {
   console.log('node-pty patch pattern not found (may already be patched or different version)');
 }
+
+// Fix spawn-helper permissions (they get lost during npm install)
+const prebuildsDir = path.join(__dirname, '../node_modules/node-pty/prebuilds');
+if (fs.existsSync(prebuildsDir)) {
+  const platforms = fs.readdirSync(prebuildsDir);
+  for (const platform of platforms) {
+    const spawnHelper = path.join(prebuildsDir, platform, 'spawn-helper');
+    if (fs.existsSync(spawnHelper)) {
+      try {
+        fs.chmodSync(spawnHelper, 0o755);
+        console.log(`Fixed permissions for ${platform}/spawn-helper`);
+      } catch (e) {
+        console.log(`Could not fix permissions for ${platform}/spawn-helper: ${e.message}`);
+      }
+    }
+  }
+}
