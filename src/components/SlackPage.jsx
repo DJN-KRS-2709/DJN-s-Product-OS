@@ -46,7 +46,7 @@ const DEMO_CHANNELS = [
   { id: 'C003', name: 'monetization-updates', isPrivate: false }
 ]
 
-function SlackPage({ currentUser, demoMode }) {
+function SlackPage({ currentUser, demoMode, embedded = false }) {
   const [authenticated, setAuthenticated] = useState(false)
   const [teamName, setTeamName] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -149,7 +149,7 @@ function SlackPage({ currentUser, demoMode }) {
     if (authError) {
       setError(`Authentication failed: ${authError}`)
       // Clear the URL params
-      window.history.replaceState({}, '', '/slack')
+      window.history.replaceState({}, '', '/updates')
     }
   }, [])
 
@@ -673,18 +673,20 @@ function SlackPage({ currentUser, demoMode }) {
 
   if (!authenticated) {
     return (
-      <div className="slack-page">
-        <div className="slack-header">
-          <div className="slack-header-text">
-            <div className="slack-title">
-              <MessageSquare size={24} />
-              <h1>Slack Messaging</h1>
+      <div className={`slack-page ${embedded ? 'embedded' : ''}`}>
+        {!embedded && (
+          <div className="slack-header">
+            <div className="slack-header-text">
+              <div className="slack-title">
+                <MessageSquare size={24} />
+                <h1>Slack Messaging</h1>
+              </div>
+              <p className="slack-subtitle">
+                Connect to Slack to send updates and messages from Product OS
+              </p>
             </div>
-            <p className="slack-subtitle">
-              Connect to Slack to send updates and messages from Product OS
-            </p>
           </div>
-        </div>
+        )}
         <div className="slack-connect-prompt">
           <div className="slack-connect-icon">
             <MessageSquare size={48} />
@@ -715,6 +717,11 @@ function SlackPage({ currentUser, demoMode }) {
                   OAuth
                 </button>
               </div>
+              <p className="slack-mode-description">
+                {authMode === 'token'
+                  ? 'Token mode uses a shared bot token configured by your admin. Quick to set up but messages appear from the bot.'
+                  : 'OAuth mode connects your personal Slack account. Messages appear as coming from you.'}
+              </p>
             </div>
           )}
 
@@ -753,10 +760,18 @@ function SlackPage({ currentUser, demoMode }) {
           )}
 
           {!tokenAvailable && !oauthAvailable && (
-            <p className="slack-no-auth-warning">
-              <AlertCircle size={14} />
-              No Slack authentication configured. Contact your admin.
-            </p>
+            <div className="slack-no-auth-warning">
+              <AlertCircle size={20} />
+              <div>
+                <strong>No Slack authentication configured</strong>
+                <p>To enable Slack integration, an admin needs to configure one of the following in Secret Manager:</p>
+                <ul>
+                  <li><code>slack-bot-user-token</code> - for token mode (shared bot)</li>
+                  <li><code>SLACK_CLIENT_ID</code> + <code>SLACK_CLIENT_SECRET</code> - for OAuth mode</li>
+                </ul>
+                <p>Check <code>/api/health/integrations</code> for diagnostics.</p>
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -764,45 +779,47 @@ function SlackPage({ currentUser, demoMode }) {
   }
 
   return (
-    <div className="slack-page">
-      <div className="slack-header">
-        <div className="slack-title">
-          <MessageSquare size={24} />
-          <h1>Slack Messaging</h1>
-          {teamName && <span className="slack-team-badge">{teamName}</span>}
+    <div className={`slack-page ${embedded ? 'embedded' : ''}`}>
+      {!embedded && (
+        <div className="slack-header">
+          <div className="slack-title">
+            <MessageSquare size={24} />
+            <h1>Slack Messaging</h1>
+            {teamName && <span className="slack-team-badge">{teamName}</span>}
+          </div>
+          <div className="slack-header-actions">
+            {(tokenAvailable || oauthAvailable) && (
+              <div className="slack-mode-toggle">
+                <button
+                  className={`slack-mode-btn ${authMode === 'token' ? 'active' : ''}`}
+                  onClick={() => switchAuthMode('token')}
+                  disabled={!tokenAvailable || switchingMode || authMode === 'token'}
+                  title="Use shared token from Secret Manager"
+                >
+                  <Key size={14} />
+                  Token
+                </button>
+                <button
+                  className={`slack-mode-btn ${authMode === 'oauth' ? 'active' : ''}`}
+                  onClick={() => switchAuthMode('oauth')}
+                  disabled={!oauthAvailable || switchingMode || authMode === 'oauth'}
+                  title="Use OAuth (personal account)"
+                >
+                  <Users size={14} />
+                  OAuth
+                </button>
+              </div>
+            )}
+            <button className="btn" onClick={fetchChannels} disabled={loadingChannels}>
+              <RefreshCw size={14} className={loadingChannels ? 'spinner' : ''} />
+              Refresh
+            </button>
+            <button className="btn" onClick={handleDisconnect}>
+              Disconnect
+            </button>
+          </div>
         </div>
-        <div className="slack-header-actions">
-          {(tokenAvailable || oauthAvailable) && (
-            <div className="slack-mode-toggle">
-              <button
-                className={`slack-mode-btn ${authMode === 'token' ? 'active' : ''}`}
-                onClick={() => switchAuthMode('token')}
-                disabled={!tokenAvailable || switchingMode || authMode === 'token'}
-                title="Use shared token from Secret Manager"
-              >
-                <Key size={14} />
-                Token
-              </button>
-              <button
-                className={`slack-mode-btn ${authMode === 'oauth' ? 'active' : ''}`}
-                onClick={() => switchAuthMode('oauth')}
-                disabled={!oauthAvailable || switchingMode || authMode === 'oauth'}
-                title="Use OAuth (personal account)"
-              >
-                <Users size={14} />
-                OAuth
-              </button>
-            </div>
-          )}
-          <button className="btn" onClick={fetchChannels} disabled={loadingChannels}>
-            <RefreshCw size={14} className={loadingChannels ? 'spinner' : ''} />
-            Refresh
-          </button>
-          <button className="btn" onClick={handleDisconnect}>
-            Disconnect
-          </button>
-        </div>
-      </div>
+      )}
 
       {error && (
         <div className="slack-error-banner">

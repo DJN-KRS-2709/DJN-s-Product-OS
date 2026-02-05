@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 
 const MAX_RECONNECT_DELAY = 30000 // 30 seconds max
+const MAX_RECONNECT_ATTEMPTS = 10 // Stop after 10 failed attempts
 
 function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const startupSentRef = useRef(false)
@@ -20,6 +21,7 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const outputBufferRef = useRef('')
   const promptTimeoutRef = useRef(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [connectionError, setConnectionError] = useState(null)
 
   // Initialize terminal and WebSocket once on mount
   useEffect(() => {
@@ -124,6 +126,42 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
       }
 
       ws.onmessage = (event) => {
+        // Check if this is a JSON error message from the server
+        try {
+          if (event.data.startsWith('{')) {
+            const msg = JSON.parse(event.data)
+            if (msg.type === 'error' || msg.error) {
+              const errorInfo = {
+                type: msg.errorType || 'unknown',
+                message: msg.error,
+                hint: msg.hint,
+                shell: msg.shell,
+                cwd: msg.cwd
+              }
+              setConnectionError(errorInfo)
+
+              // Display error in terminal with formatting
+              if (terminalRef.current) {
+                terminalRef.current.write('\r\n\x1b[31m━━━ Terminal Error ━━━\x1b[0m\r\n\r\n')
+                terminalRef.current.write(`\x1b[31m${msg.error}\x1b[0m\r\n\r\n`)
+                if (msg.hint) {
+                  terminalRef.current.write(`\x1b[33mHint:\x1b[0m ${msg.hint}\r\n\r\n`)
+                }
+                if (msg.shell) {
+                  terminalRef.current.write(`\x1b[90mShell: ${msg.shell}\x1b[0m\r\n`)
+                }
+                if (msg.cwd) {
+                  terminalRef.current.write(`\x1b[90mDirectory: ${msg.cwd}\x1b[0m\r\n`)
+                }
+                terminalRef.current.write('\r\n\x1b[90mCheck /api/health/integrations for more diagnostics.\x1b[0m\r\n')
+              }
+              return
+            }
+          }
+        } catch {
+          // Not JSON, treat as terminal output
+        }
+
         if (terminalRef.current) {
           terminalRef.current.write(event.data)
         }
@@ -175,7 +213,26 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
       ws.onclose = () => {
         const wasConnected = isConnectedRef.current
         isConnectedRef.current = false
+
+        // Don't reconnect if we have a terminal error (e.g., shell not found)
+        if (connectionError) {
+          return
+        }
+
         if (terminalRef.current) {
+          // Check if we've exceeded max reconnect attempts
+          if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+            terminalRef.current.write('\r\n\x1b[31m━━━ Connection Failed ━━━\x1b[0m\r\n\r\n')
+            terminalRef.current.write('\x1b[31mUnable to connect to terminal server after multiple attempts.\x1b[0m\r\n\r\n')
+            terminalRef.current.write('\x1b[33mPossible causes:\x1b[0m\r\n')
+            terminalRef.current.write('  • Server is not running (check if backend is started)\r\n')
+            terminalRef.current.write('  • WebSocket connection blocked by firewall/proxy\r\n')
+            terminalRef.current.write('  • Server crashed or restarted\r\n\r\n')
+            terminalRef.current.write('\x1b[90mRefresh the page to try again.\x1b[0m\r\n')
+            setConnectionError({ type: 'max_retries', message: 'Connection failed after multiple attempts' })
+            return
+          }
+
           // Only show message if we were previously connected
           if (wasConnected) {
             terminalRef.current.write('\r\n\x1b[33mConnection closed. Reconnecting...\x1b[0m\r\n')
@@ -187,10 +244,10 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
         }
       }
 
-      ws.onerror = () => {
+      ws.onerror = (error) => {
         // Only show error if we were previously connected
         if (isConnectedRef.current && terminalRef.current) {
-          terminalRef.current.write('\r\n\x1b[31mConnection error\x1b[0m\r\n')
+          terminalRef.current.write('\r\n\x1b[31mConnection error. Attempting to reconnect...\x1b[0m\r\n')
         }
       }
     }

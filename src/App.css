@@ -2193,6 +2193,57 @@ a.nav-item {
   color: var(--accent-blue);
 }
 
+/* Updates Page */
+.updates-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.updates-tabs {
+  display: flex;
+  gap: 0;
+  padding: 16px 24px 0;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  flex-shrink: 0;
+}
+
+.updates-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.updates-tab:hover {
+  color: var(--text-primary);
+}
+
+.updates-tab.active {
+  color: var(--accent-blue);
+  border-bottom-color: var(--accent-blue);
+}
+
+.updates-content {
+  flex: 1;
+  overflow: auto;
+}
+
+/* Embedded page styles */
+.slack-page.embedded,
+.report-page.embedded {
+  padding-top: 0;
+}
+
 /* Report Page */
 .report-page {
   padding: 24px;
@@ -2994,6 +3045,74 @@ a.nav-item {
   color: var(--text-secondary);
 }
 
+.jira-token-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  background: rgba(248, 81, 73, 0.1);
+  border: 1px solid rgba(248, 81, 73, 0.3);
+  border-radius: 8px;
+  color: var(--accent-red);
+  font-size: 13px;
+  margin-top: 12px;
+}
+
+.jira-token-error strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.jira-token-error p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.jira-token-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: rgba(63, 185, 80, 0.1);
+  border: 1px solid rgba(63, 185, 80, 0.3);
+  border-radius: 8px;
+  color: var(--accent-green);
+  font-size: 13px;
+  margin-top: 12px;
+}
+
+.jira-auth-help {
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.jira-auth-help summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.jira-auth-help summary:hover {
+  color: var(--text-primary);
+}
+
+.jira-auth-help ol {
+  margin: 12px 0 0 0;
+  padding-left: 20px;
+  color: var(--text-secondary);
+}
+
+.jira-auth-help li {
+  margin-bottom: 8px;
+}
+
+.jira-auth-help em {
+  color: var(--text-muted);
+}
+
 .report-header-right {
   display: flex;
   align-items: center;
@@ -3187,13 +3306,59 @@ a.nav-item {
   color: var(--text-secondary);
 }
 
+.slack-mode-description {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 .slack-no-auth-warning {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent-orange);
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(210, 153, 34, 0.1);
+  border: 1px solid rgba(210, 153, 34, 0.3);
+  border-radius: 8px;
+  color: var(--text-primary);
   font-size: 13px;
   margin-top: 16px;
+  text-align: left;
+}
+
+.slack-no-auth-warning svg {
+  flex-shrink: 0;
+  color: var(--accent-orange);
+  margin-top: 2px;
+}
+
+.slack-no-auth-warning strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--accent-orange);
+}
+
+.slack-no-auth-warning p {
+  margin: 8px 0;
+  color: var(--text-secondary);
+}
+
+.slack-no-auth-warning ul {
+  margin: 8px 0;
+  padding-left: 20px;
+  color: var(--text-secondary);
+}
+
+.slack-no-auth-warning li {
+  margin-bottom: 4px;
+}
+
+.slack-no-auth-warning code {
+  background: var(--bg-tertiary);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 12px;
 }
 
 .slack-error,

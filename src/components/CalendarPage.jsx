@@ -3,14 +3,24 @@ import { Calendar, Clock, Video, MapPin, Users, LogOut, ExternalLink, ChevronLef
 
 function CalendarPage({ refreshKey, currentUser }) {
   const [authStatus, setAuthStatus] = useState({ authenticated: false, loading: true })
+  const [oauthConfigured, setOauthConfigured] = useState(true)  // assume configured until we know otherwise
   const [weekMeetings, setWeekMeetings] = useState({})
   const [loadingMeetings, setLoadingMeetings] = useState(false)
   const [weekOffset, setWeekOffset] = useState(0)
   const [error, setError] = useState(null)
+  const [authError, setAuthError] = useState(null)
 
   useEffect(() => {
     if (currentUser) {
       checkAuthStatus()
+      checkIntegrationStatus()
+    }
+    // Check for auth errors in URL
+    const params = new URLSearchParams(window.location.search)
+    const urlAuthError = params.get('auth_error')
+    if (urlAuthError) {
+      setAuthError(decodeURIComponent(urlAuthError))
+      window.history.replaceState({}, '', window.location.pathname)
     }
   }, [refreshKey, currentUser])
 
@@ -28,6 +38,18 @@ function CalendarPage({ refreshKey, currentUser }) {
     } catch (error) {
       console.error('Failed to check auth status:', error)
       setAuthStatus({ authenticated: false, loading: false })
+    }
+  }
+
+  const checkIntegrationStatus = async () => {
+    try {
+      const res = await fetch(`/api/health/integrations?user=${encodeURIComponent(currentUser)}`)
+      const data = await res.json()
+      if (data.integrations?.googleCalendar) {
+        setOauthConfigured(data.integrations.googleCalendar.configured)
+      }
+    } catch (e) {
+      // Ignore - health check is optional
     }
   }
 
@@ -230,13 +252,63 @@ Consider my role as a PM in Financial Engineering at Spotify.`
                 <Calendar size={18} style={{ color: 'var(--accent-blue)' }} />
               </div>
               <div className="card-body" style={{ textAlign: 'center' }}>
-                <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 20 }}>
-                  Connect your Google Calendar to see your meetings for today.
-                  Only read access is requested.
-                </p>
-                <button className="btn primary" onClick={handleConnect}>
-                  Connect Google Calendar
-                </button>
+                {authError && (
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    padding: '12px 16px',
+                    background: 'rgba(248, 81, 73, 0.1)',
+                    border: '1px solid rgba(248, 81, 73, 0.3)',
+                    borderRadius: 8,
+                    color: 'var(--accent-red)',
+                    fontSize: 13,
+                    marginBottom: 16,
+                    textAlign: 'left'
+                  }}>
+                    <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <strong>Authentication failed</strong>
+                      <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)' }}>{authError}</p>
+                    </div>
+                  </div>
+                )}
+
+                {!oauthConfigured ? (
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    padding: '12px 16px',
+                    background: 'rgba(210, 153, 34, 0.1)',
+                    border: '1px solid rgba(210, 153, 34, 0.3)',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    textAlign: 'left'
+                  }}>
+                    <AlertTriangle size={16} style={{ color: 'var(--accent-orange)', flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <strong style={{ color: 'var(--accent-orange)' }}>Google OAuth not configured</strong>
+                      <p style={{ margin: '8px 0', color: 'var(--text-secondary)' }}>
+                        To enable Google Calendar, an admin needs to configure the Google OAuth client secret:
+                      </p>
+                      <ul style={{ margin: 0, paddingLeft: 20, color: 'var(--text-secondary)' }}>
+                        <li>Set <code style={{ background: 'var(--bg-tertiary)', padding: '2px 6px', borderRadius: 4, fontSize: 12 }}>GOOGLE_CLIENT_SECRET</code> env variable</li>
+                        <li>Or add <code style={{ background: 'var(--bg-tertiary)', padding: '2px 6px', borderRadius: 4, fontSize: 12 }}>google-oauth-client-secret</code> to Secret Manager</li>
+                      </ul>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 20 }}>
+                      Connect your Google Calendar to see your meetings for today.
+                      Only read access is requested.
+                    </p>
+                    <button className="btn primary" onClick={handleConnect}>
+                      Connect Google Calendar
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
