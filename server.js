@@ -199,34 +199,67 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
 const GOOGLE_CLIENT_ID = '789210833395-smp4r6e3e45kk03oqejdmset646kikqn.apps.googleusercontent.com';
 const REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `${BACKEND_URL}/api/auth/google/callback`;
 
-// Google client secret - loaded from Secret Manager or env
+// Google client secret - loaded from Secret Manager, env, or local file
 let googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || null;
+let googleSecretLoadError = null; // Track last error for diagnostics
 
-// Load Google client secret from Secret Manager
-async function loadGoogleClientSecret() {
+// Local file path for Google secret (fallback when Secret Manager unavailable)
+const GOOGLE_SECRET_LOCAL_PATH = path.join(__dirname, '.google-oauth-secret');
+
+// Load Google client secret - tries multiple sources
+async function loadGoogleClientSecret(forceRetry = false) {
   // If already set from env, use that
   if (googleClientSecret) {
-    console.log('Using Google client secret from environment');
     return googleClientSecret;
   }
 
+  // If force retry, reset cooldown to allow Secret Manager access
+  if (forceRetry && !secretManagerAvailable) {
+    console.log('Force retry: resetting Secret Manager cooldown');
+    secretManagerAvailable = true;
+  }
+
+  // Try Secret Manager first
   const client = getSecretManagerClient();
   if (client) {
     try {
       const secretName = `projects/${GCP_PROJECT}/secrets/google-oauth-client-secret/versions/latest`;
       const result = await withTimeout(
         client.accessSecretVersion({ name: secretName }),
-        5000 // 5 second timeout
+        8000 // 8 second timeout (increased from 5)
       );
       if (result) {
         const [version] = result;
         googleClientSecret = version.payload.data.toString('utf8');
+        googleSecretLoadError = null;
         console.log('Loaded Google client secret from Secret Manager');
+        // Also save locally as backup
+        try {
+          await fs.writeFile(GOOGLE_SECRET_LOCAL_PATH, googleClientSecret, 'utf8');
+        } catch (e) {
+          // Ignore write errors
+        }
         return googleClientSecret;
       }
     } catch (e) {
+      googleSecretLoadError = `Secret Manager: ${e.message}`;
       console.log('Could not load Google client secret from Secret Manager:', e.message);
     }
+  } else {
+    googleSecretLoadError = 'Secret Manager client not available';
+  }
+
+  // Try local file fallback
+  try {
+    const localSecret = await fs.readFile(GOOGLE_SECRET_LOCAL_PATH, 'utf8');
+    if (localSecret && localSecret.trim()) {
+      googleClientSecret = localSecret.trim();
+      googleSecretLoadError = null;
+      console.log('Loaded Google client secret from local file');
+      return googleClientSecret;
+    }
+  } catch (e) {
+    // No local file, that's ok
   }
 
   return null;
@@ -731,8 +764,10 @@ app.get('/api/health/integrations', async (req, res) => {
   // 4. Google Calendar OAuth
   integrations.googleCalendar = {
     configured: !!googleClientSecret,
+    lastError: googleSecretLoadError,
+    secretManagerAvailable,
     hint: !googleClientSecret
-      ? 'Google OAuth client secret not configured. Set GOOGLE_CLIENT_SECRET env var or add google-oauth-client-secret to Secret Manager.'
+      ? `Google OAuth client secret not configured. ${googleSecretLoadError || 'Set GOOGLE_CLIENT_SECRET env var, add google-oauth-client-secret to Secret Manager, or create .google-oauth-secret file.'}`
       : null
   };
 
@@ -1434,17 +1469,26 @@ app.delete('/api/excalidraw/delete', async (req, res) => {
 
 // Google OAuth routes
 app.get('/api/auth/google', async (req, res) => {
-  // Try to load secret if not already loaded
+  // Try to load secret if not already loaded - force retry on user action
   if (!googleClientSecret) {
-    await loadGoogleClientSecret();
+    console.log('Google OAuth: Secret not loaded, attempting to load (force retry)...');
+    await loadGoogleClientSecret(true); // Force retry bypasses cooldown
     if (googleClientSecret) {
       initializeOAuthClient();
+      console.log('Google OAuth: Secret loaded successfully on retry');
     }
   }
 
   if (!googleClientSecret) {
+    console.log('Google OAuth: Failed to load secret. Last error:', googleSecretLoadError);
     return res.status(500).json({
-      error: 'Google OAuth not configured. Set GOOGLE_CLIENT_SECRET or add google-oauth-client-secret to Secret Manager.'
+      error: 'Google OAuth not configured',
+      details: googleSecretLoadError || 'Could not load client secret from any source',
+      hint: 'Set GOOGLE_CLIENT_SECRET env var, add google-oauth-client-secret to Secret Manager, or create .google-oauth-secret file',
+      secretManagerAvailable,
+      secretManagerCooldownUntil: secretManagerCooldownUntil > Date.now()
+        ? new Date(secretManagerCooldownUntil).toISOString()
+        : null
     });
   }
 

@@ -120,12 +120,36 @@ function CalendarPage({ refreshKey, currentUser }) {
     }
   }, [])
 
-  const handleConnect = () => {
+  const [connecting, setConnecting] = useState(false)
+
+  const handleConnect = async () => {
     const authUrl = `/api/auth/google?user=${encodeURIComponent(currentUser)}`;
+    setConnecting(true)
+    setAuthError(null)
+
+    // First check if OAuth is configured by making a preflight request
+    try {
+      const checkRes = await fetch(authUrl, { method: 'GET', redirect: 'manual' })
+      // If we get a JSON error response, show it
+      if (checkRes.type === 'opaqueredirect' || checkRes.status === 302) {
+        // Good - it's trying to redirect to Google OAuth
+        // Continue with the actual redirect
+      } else if (!checkRes.ok) {
+        const errorData = await checkRes.json().catch(() => ({}))
+        setAuthError(errorData.details || errorData.error || 'Failed to start OAuth flow')
+        setConnecting(false)
+        // Re-check integration status
+        checkIntegrationStatus()
+        return
+      }
+    } catch (e) {
+      // Network error or redirect - proceed with redirect
+    }
 
     // In Electron, open OAuth in external browser for better UX
     if (window.electronAPI?.isElectron) {
       window.electronAPI.openExternal(`http://localhost:3001${authUrl}`);
+      setConnecting(false)
       // Poll for auth completion since callback goes to browser
       pollIntervalRef.current = setInterval(async () => {
         try {
@@ -304,8 +328,15 @@ Consider my role as a PM in Financial Engineering at Spotify.`
                       Connect your Google Calendar to see your meetings for today.
                       Only read access is requested.
                     </p>
-                    <button className="btn primary" onClick={handleConnect}>
-                      Connect Google Calendar
+                    <button className="btn primary" onClick={handleConnect} disabled={connecting}>
+                      {connecting ? (
+                        <>
+                          <RefreshCw size={14} className="spinner" style={{ marginRight: 6 }} />
+                          Connecting...
+                        </>
+                      ) : (
+                        'Connect Google Calendar'
+                      )}
                     </button>
                   </>
                 )}
