@@ -186,6 +186,23 @@ ls -lh landing/*.dmg
 
 When `ELECTRON_RUN_AS_NODE=1`, the child process runs as pure Node.js without ASAR support, so all required files must be unpacked.
 
+### Releasing DMGs
+
+DMGs are released to GitHub Enterprise, **not** deployed via Snow with the landing page.
+
+```bash
+# 1. Build DMGs (outputs to release/ directory)
+npm run make:dmg
+
+# 2. Release to GHE (uploads DMGs, creates release, updates workspace)
+npm run release:notify
+```
+
+**Important:**
+- DMGs should **never** be copied to `landing/` or deployed via Snow
+- The landing page on Snow (`https://snow.spotify.net/s/pm-os`) links to the GHE releases
+- `npm run release:notify` handles: creating GHE release, uploading DMGs, generating changelog, and notifying users via workspace
+
 ### Install Script
 
 The `install.sh` script is parameterized to avoid hardcoding internal URLs:
