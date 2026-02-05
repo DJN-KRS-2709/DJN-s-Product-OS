@@ -49,3 +49,4 @@ requirements.txt
 .slack-bot-token
 .slack-client-id
 .slack-client-secret
+dbt-project-data/
