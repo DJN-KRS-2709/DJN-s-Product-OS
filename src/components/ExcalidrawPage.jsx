@@ -1,9 +1,228 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film } from 'lucide-react'
+import * as d3 from 'd3'
+import { encode } from 'modern-gif'
+import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+
+const STORAGE_KEY = 'pm-os-excalidraw-animator-phases'
+const generateId = () => `phase-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+
+// Escape special XML characters
+function escapeXml(str) {
+  if (!str) return ''
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+// Parse transform to extract translate values
+function parseTranslate(transformStr) {
+  if (!transformStr) return { tx: 0, ty: 0 }
+  let tx = 0, ty = 0
+  const translateRegex = /translate\(\s*([+-]?[\d.]+)[\s,]+([+-]?[\d.]+)\s*\)/gi
+  let match
+  while ((match = translateRegex.exec(transformStr)) !== null) {
+    tx += parseFloat(match[1]) || 0
+    ty += parseFloat(match[2]) || 0
+  }
+  return { tx, ty }
+}
+
+// Parse SVG elements
+function parseSVGElements(svgString) {
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(svgString, 'image/svg+xml')
+  const svg = doc.querySelector('svg')
+  if (!svg) return { elements: [], viewBox: '0 0 800 600' }
+
+  const viewBox = svg.getAttribute('viewBox') || '0 0 800 600'
+  const elements = []
+
+  function extractElements(node, transform = '') {
+    const nodeTransform = node.getAttribute('transform') || ''
+    const combinedTransform = `${transform} ${nodeTransform}`.trim()
+
+    for (const child of node.children) {
+      const tagName = child.tagName.toLowerCase()
+
+      if (['g', 'svg'].includes(tagName)) {
+        extractElements(child, combinedTransform)
+        continue
+      }
+
+      const id = child.getAttribute('id') || child.getAttribute('data-id') || `auto-${elements.length}`
+      const fill = child.getAttribute('fill') || 'none'
+      const stroke = child.getAttribute('stroke') || 'none'
+      const strokeWidth = child.getAttribute('stroke-width') || '1'
+      const opacity = child.getAttribute('opacity') || '1'
+
+      // Skip white background rectangles
+      const isWhiteFill = fill === '#ffffff' || fill === 'white' || fill === '#fff'
+      const hasNoStroke = !stroke || stroke === 'none' || stroke === 'transparent'
+      if (tagName === 'rect' && isWhiteFill && hasNoStroke) continue
+
+      if (tagName === 'text') {
+        const x = parseFloat(child.getAttribute('x') || 0)
+        const y = parseFloat(child.getAttribute('y') || 0)
+        const { tx, ty } = parseTranslate(combinedTransform)
+        const tspans = child.querySelectorAll('tspan')
+        let textLines = []
+        if (tspans.length > 0) {
+          for (const tspan of tspans) {
+            textLines.push({
+              text: tspan.textContent || '',
+              x: tspan.getAttribute('x'),
+              y: tspan.getAttribute('y'),
+              dy: tspan.getAttribute('dy')
+            })
+          }
+        } else {
+          textLines.push({ text: child.textContent || '', x: null, y: null, dy: null })
+        }
+        elements.push({
+          id, type: 'text', textLines, x, y,
+          actualX: x + tx, actualY: y + ty,
+          fill,
+          fontSize: child.getAttribute('font-size') || '16',
+          fontFamily: child.getAttribute('font-family') || 'sans-serif',
+          fontWeight: child.getAttribute('font-weight') || 'normal',
+          textAnchor: child.getAttribute('text-anchor') || 'start',
+          dominantBaseline: child.getAttribute('dominant-baseline') || 'auto',
+          opacity: parseFloat(opacity),
+          transform: combinedTransform
+        })
+        continue
+      }
+
+      let pathData = ''
+      let cx = 0, cy = 0
+
+      if (tagName === 'path') {
+        pathData = child.getAttribute('d') || ''
+      } else if (tagName === 'rect') {
+        const rx = parseFloat(child.getAttribute('x') || 0)
+        const ry = parseFloat(child.getAttribute('y') || 0)
+        const w = parseFloat(child.getAttribute('width') || 0)
+        const h = parseFloat(child.getAttribute('height') || 0)
+        pathData = `M${rx},${ry}L${rx + w},${ry}L${rx + w},${ry + h}L${rx},${ry + h}Z`
+        cx = rx + w / 2
+        cy = ry + h / 2
+      } else if (tagName === 'circle') {
+        const ccx = parseFloat(child.getAttribute('cx') || 0)
+        const ccy = parseFloat(child.getAttribute('cy') || 0)
+        const r = parseFloat(child.getAttribute('r') || 0)
+        pathData = `M${ccx - r},${ccy}A${r},${r} 0 1,0 ${ccx + r},${ccy}A${r},${r} 0 1,0 ${ccx - r},${ccy}Z`
+        cx = ccx
+        cy = ccy
+      } else if (tagName === 'line') {
+        const x1 = parseFloat(child.getAttribute('x1') || 0)
+        const y1 = parseFloat(child.getAttribute('y1') || 0)
+        const x2 = parseFloat(child.getAttribute('x2') || 0)
+        const y2 = parseFloat(child.getAttribute('y2') || 0)
+        pathData = `M${x1},${y1}L${x2},${y2}`
+        cx = (x1 + x2) / 2
+        cy = (y1 + y2) / 2
+      }
+
+      if (pathData) {
+        const { tx, ty } = parseTranslate(combinedTransform)
+        elements.push({
+          id, type: tagName, pathData, fill, stroke, strokeWidth,
+          opacity: parseFloat(opacity),
+          transform: combinedTransform,
+          cx: cx + tx, cy: cy + ty
+        })
+      }
+    }
+  }
+
+  extractElements(svg)
+  return { elements, viewBox }
+}
+
+function generateThumbnail(svgContent) {
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(svgContent, 'image/svg+xml')
+  const svg = doc.querySelector('svg')
+  if (!svg) return ''
+  svg.setAttribute('width', '100%')
+  svg.setAttribute('height', '100%')
+  return new XMLSerializer().serializeToString(svg)
+}
+
+function normalizePathData(pathData) {
+  return pathData.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+// Sortable phase item
+function SortablePhaseItem({ phase, index, isActive, onSelect, onDelete }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: phase.id })
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1
+  }
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`animator-phase-item ${isActive ? 'active' : ''}`}
+      onClick={() => onSelect(index)}
+    >
+      <div className="phase-drag-handle" {...attributes} {...listeners}>
+        <GripVertical size={12} />
+      </div>
+      <div className="phase-thumb" dangerouslySetInnerHTML={{ __html: phase.thumbnail }} />
+      <span className="phase-number">{index + 1}</span>
+      <button className="phase-delete" onClick={(e) => { e.stopPropagation(); onDelete(phase.id) }}>
+        <Trash2 size={12} />
+      </button>
+    </div>
+  )
+}
 
 function ExcalidrawPage() {
   const [theme, setTheme] = useState(() => {
     return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
   })
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [phases, setPhases] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY)
+      return saved ? JSON.parse(saved) : []
+    } catch { return [] }
+  })
+  const [currentPhaseIndex, setCurrentPhaseIndex] = useState(0)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [phaseDuration, setPhaseDuration] = useState(1500)
+  const [showExportMenu, setShowExportMenu] = useState(false)
+
+  const svgContainerRef = useRef(null)
+  const animationRef = useRef(null)
+  const startTimeRef = useRef(null)
+  const isAnimatingRef = useRef(false)
+  const exportMenuRef = useRef(null)
+
+  const CANVAS_WIDTH = 400
+  const CANVAS_HEIGHT = 300
+
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  )
+
+  // Save phases to localStorage
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(phases)) } catch {}
+  }, [phases])
 
   // Watch for theme changes
   useEffect(() => {
@@ -14,21 +233,591 @@ function ExcalidrawPage() {
     return () => observer.disconnect()
   }, [])
 
-  // Build the Excalidraw URL with theme
+  // Close export menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setShowExportMenu(false)
+      }
+    }
+    if (showExportMenu) {
+      document.addEventListener('mousedown', handleClickOutside)
+      return () => document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [showExportMenu])
+
+  // Phase alignments (align to last phase)
+  const phaseAlignments = useMemo(() => {
+    if (phases.length === 0) return []
+    const parsedPhases = phases.map(p => parseSVGElements(p.svgContent))
+    const refIndex = phases.length - 1
+    const refElements = parsedPhases[refIndex].elements
+
+    const getFingerprint = (el) => el.type === 'text'
+      ? `text:${el.textLines?.map(l => l.text).join('|') || ''}`
+      : `path:${normalizePathData(el.pathData)}`
+
+    const getCenter = (el) => el.type === 'text'
+      ? { x: el.actualX ?? el.x, y: el.actualY ?? el.y }
+      : { x: el.cx, y: el.cy }
+
+    const refPositions = new Map()
+    for (const el of refElements) {
+      refPositions.set(getFingerprint(el), getCenter(el))
+    }
+
+    return parsedPhases.map((parsed, idx) => {
+      if (idx === refIndex) return { offsetX: 0, offsetY: 0 }
+      let totalDx = 0, totalDy = 0, count = 0
+      for (const el of parsed.elements) {
+        const refPos = refPositions.get(getFingerprint(el))
+        if (refPos) {
+          const elCenter = getCenter(el)
+          totalDx += refPos.x - elCenter.x
+          totalDy += refPos.y - elCenter.y
+          count++
+        }
+      }
+      return count > 0 ? { offsetX: totalDx / count, offsetY: totalDy / count } : { offsetX: 0, offsetY: 0 }
+    })
+  }, [phases])
+
+  // Canvas transform
+  const canvasTransform = useMemo(() => {
+    if (phases.length === 0) return { scale: 1, offsetX: 0, offsetY: 0 }
+    const lastPhase = phases[phases.length - 1]
+    const { viewBox } = parseSVGElements(lastPhase.svgContent)
+    const vbParts = viewBox.split(/\s+/).map(Number)
+    const [vbMinX, vbMinY, vbWidth, vbHeight] = vbParts.length === 4 ? vbParts : [0, 0, 800, 600]
+    const padding = 20
+    const contentWidth = vbWidth + padding * 2
+    const contentHeight = vbHeight + padding * 2
+    const scale = Math.min(CANVAS_WIDTH / contentWidth, CANVAS_HEIGHT / contentHeight)
+    const scaledWidth = contentWidth * scale
+    const scaledHeight = contentHeight * scale
+    return {
+      scale,
+      offsetX: (CANVAS_WIDTH - scaledWidth) / 2 - (vbMinX - padding) * scale,
+      offsetY: (CANVAS_HEIGHT - scaledHeight) / 2 - (vbMinY - padding) * scale
+    }
+  }, [phases])
+
+  // Add phase from clipboard
+  const addPhaseFromClipboard = useCallback(async () => {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (text.includes('<svg') && text.includes('</svg>')) {
+        const thumbnail = generateThumbnail(text)
+        setPhases(prev => [...prev, { id: generateId(), label: `Phase ${prev.length + 1}`, svgContent: text, thumbnail }])
+      } else {
+        alert('No SVG found in clipboard. Select elements in Excalidraw and copy (Ctrl+C).')
+      }
+    } catch (err) {
+      alert('Could not read clipboard. Make sure you have copied an SVG from Excalidraw.')
+    }
+  }, [])
+
+  // Handle paste event
+  useEffect(() => {
+    const handlePaste = (e) => {
+      if (!sidebarOpen) return
+      const text = e.clipboardData?.getData('text/plain') || ''
+      if (text.includes('<svg') && text.includes('</svg>')) {
+        e.preventDefault()
+        const thumbnail = generateThumbnail(text)
+        setPhases(prev => [...prev, { id: generateId(), label: `Phase ${prev.length + 1}`, svgContent: text, thumbnail }])
+      }
+    }
+    window.addEventListener('paste', handlePaste)
+    return () => window.removeEventListener('paste', handlePaste)
+  }, [sidebarOpen])
+
+  const deletePhase = useCallback((id) => {
+    setPhases(prev => {
+      const newPhases = prev.filter(p => p.id !== id)
+      if (currentPhaseIndex >= newPhases.length) setCurrentPhaseIndex(Math.max(0, newPhases.length - 1))
+      return newPhases
+    })
+  }, [currentPhaseIndex])
+
+  const handleDragEnd = useCallback((event) => {
+    const { active, over } = event
+    if (over && active.id !== over.id) {
+      setPhases(prev => {
+        const oldIndex = prev.findIndex(p => p.id === active.id)
+        const newIndex = prev.findIndex(p => p.id === over.id)
+        return arrayMove(prev, oldIndex, newIndex)
+      })
+    }
+  }, [])
+
+  // Render phase
+  const renderPhase = useCallback((phaseIndex) => {
+    if (!svgContainerRef.current || phaseIndex < 0 || phaseIndex >= phases.length) return
+    const phase = phases[phaseIndex]
+    const { elements } = parseSVGElements(phase.svgContent)
+    const { scale, offsetX, offsetY } = canvasTransform
+    const alignment = phaseAlignments[phaseIndex] || { offsetX: 0, offsetY: 0 }
+
+    const container = d3.select(svgContainerRef.current)
+    let svg = container.select('svg.preview-svg')
+    if (svg.empty()) {
+      container.selectAll('*').remove()
+      svg = container.append('svg').attr('class', 'preview-svg')
+    }
+    svg.selectAll('*').remove()
+    svg.attr('viewBox', `0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`).attr('preserveAspectRatio', 'xMidYMid meet')
+
+    const g = svg.append('g').attr('transform', `translate(${offsetX}, ${offsetY}) scale(${scale})`)
+    const alignedGroup = g.append('g').attr('transform', `translate(${alignment.offsetX}, ${alignment.offsetY})`)
+
+    for (const el of elements) {
+      if (el.type === 'text') {
+        const textEl = alignedGroup.append('text')
+          .attr('x', el.x).attr('y', el.y).attr('fill', el.fill)
+          .attr('font-size', el.fontSize).attr('font-family', el.fontFamily)
+          .attr('font-weight', el.fontWeight).attr('text-anchor', el.textAnchor)
+          .attr('dominant-baseline', el.dominantBaseline).attr('opacity', el.opacity)
+        if (el.transform) textEl.attr('transform', el.transform)
+        for (const line of el.textLines || []) {
+          const tspan = textEl.append('tspan').text(line.text)
+          if (line.x !== null) tspan.attr('x', line.x)
+          if (line.y !== null) tspan.attr('y', line.y)
+          if (line.dy !== null) tspan.attr('dy', line.dy)
+        }
+      } else {
+        alignedGroup.append('path')
+          .attr('d', el.pathData).attr('fill', el.fill).attr('stroke', el.stroke)
+          .attr('stroke-width', el.strokeWidth).attr('opacity', el.opacity)
+          .attr('transform', el.transform || '')
+      }
+    }
+  }, [phases, canvasTransform, phaseAlignments])
+
+  // Animate between phases
+  const animateBetweenPhases = useCallback((fromIndex, toIndex, progress) => {
+    if (!svgContainerRef.current || fromIndex < 0 || toIndex >= phases.length) return
+    const { scale, offsetX, offsetY } = canvasTransform
+    const fromAlignment = phaseAlignments[fromIndex] || { offsetX: 0, offsetY: 0 }
+    const toAlignment = phaseAlignments[toIndex] || { offsetX: 0, offsetY: 0 }
+    const fromParsed = parseSVGElements(phases[fromIndex].svgContent)
+    const toParsed = parseSVGElements(phases[toIndex].svgContent)
+
+    const container = d3.select(svgContainerRef.current)
+    let svg = container.select('svg.preview-svg')
+    if (svg.empty()) {
+      container.selectAll('*').remove()
+      svg = container.append('svg').attr('class', 'preview-svg')
+    }
+    svg.selectAll('*').remove()
+    svg.attr('viewBox', `0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`).attr('preserveAspectRatio', 'xMidYMid meet')
+
+    const g = svg.append('g').attr('transform', `translate(${offsetX}, ${offsetY}) scale(${scale})`)
+    const ease = d3.easeCubicInOut
+    const easedProgress = ease(progress)
+
+    const renderElements = (elements, alignment, opacity) => {
+      const group = g.append('g').attr('transform', `translate(${alignment.offsetX}, ${alignment.offsetY})`)
+      for (const el of elements) {
+        if (el.type === 'text') {
+          const textEl = group.append('text')
+            .attr('x', el.x).attr('y', el.y).attr('fill', el.fill)
+            .attr('font-size', el.fontSize).attr('font-family', el.fontFamily)
+            .attr('font-weight', el.fontWeight).attr('text-anchor', el.textAnchor)
+            .attr('dominant-baseline', el.dominantBaseline).attr('opacity', el.opacity * opacity)
+          if (el.transform) textEl.attr('transform', el.transform)
+          for (const line of el.textLines || []) {
+            const tspan = textEl.append('tspan').text(line.text)
+            if (line.x !== null) tspan.attr('x', line.x)
+            if (line.y !== null) tspan.attr('y', line.y)
+            if (line.dy !== null) tspan.attr('dy', line.dy)
+          }
+        } else {
+          group.append('path')
+            .attr('d', el.pathData).attr('fill', el.fill).attr('stroke', el.stroke)
+            .attr('stroke-width', el.strokeWidth).attr('opacity', el.opacity * opacity)
+            .attr('transform', el.transform || '')
+        }
+      }
+    }
+
+    renderElements(fromParsed.elements, fromAlignment, 1 - easedProgress)
+    renderElements(toParsed.elements, toAlignment, easedProgress)
+  }, [phases, canvasTransform, phaseAlignments])
+
+  // Animation loop
+  const runAnimation = useCallback(() => {
+    if (!isPlaying || phases.length < 2) return
+    isAnimatingRef.current = true
+
+    const animate = (timestamp) => {
+      if (!startTimeRef.current) startTimeRef.current = timestamp
+      const elapsed = timestamp - startTimeRef.current
+      const totalDuration = phaseDuration * (phases.length - 1)
+      const overallProgress = Math.min(elapsed / totalDuration, 1)
+      const transitionProgress = overallProgress * (phases.length - 1)
+      const fromPhaseIdx = Math.min(Math.floor(transitionProgress), phases.length - 2)
+      const localProgress = transitionProgress - fromPhaseIdx
+
+      setCurrentPhaseIndex(fromPhaseIdx)
+
+      if (localProgress > 0 && localProgress < 1) {
+        animateBetweenPhases(fromPhaseIdx, fromPhaseIdx + 1, localProgress)
+      } else if (localProgress >= 1) {
+        renderPhase(fromPhaseIdx + 1)
+      } else {
+        renderPhase(fromPhaseIdx)
+      }
+
+      if (overallProgress < 1) {
+        animationRef.current = requestAnimationFrame(animate)
+      } else {
+        isAnimatingRef.current = false
+        setIsPlaying(false)
+        setCurrentPhaseIndex(phases.length - 1)
+        startTimeRef.current = null
+      }
+    }
+    animationRef.current = requestAnimationFrame(animate)
+  }, [isPlaying, phases, phaseDuration, animateBetweenPhases, renderPhase])
+
+  useEffect(() => {
+    if (isPlaying) runAnimation()
+    return () => { if (animationRef.current) cancelAnimationFrame(animationRef.current) }
+  }, [isPlaying, runAnimation])
+
+  useEffect(() => {
+    if (!isPlaying && !isAnimatingRef.current && phases.length > 0) renderPhase(currentPhaseIndex)
+  }, [currentPhaseIndex, phases, isPlaying, renderPhase])
+
+  const togglePlayback = () => {
+    if (phases.length < 2) return
+    if (isPlaying) {
+      cancelAnimationFrame(animationRef.current)
+      startTimeRef.current = null
+      isAnimatingRef.current = false
+    } else {
+      setCurrentPhaseIndex(0)
+    }
+    setIsPlaying(!isPlaying)
+  }
+
+  // Export to HTML
+  const exportToHTML = useCallback(() => {
+    if (phases.length < 2) return
+    const escapeSvg = (svg) => svg.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$')
+    const phasesData = phases.map(p => ({ label: p.label, svg: escapeSvg(p.svgContent) }))
+
+    const html = `<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Diagram Animation</title>
+<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui;background:#1a1a2e;color:#fff;min-height:100vh;display:flex;flex-direction:column}.container{flex:1;display:flex;flex-direction:column;max-width:1200px;margin:0 auto;padding:20px;width:100%}.canvas{flex:1;display:flex;align-items:center;justify-content:center;min-height:400px}.canvas svg{max-width:100%;max-height:100%}.controls{display:flex;align-items:center;gap:16px;padding:20px 0;justify-content:center}button{background:#6366f1;color:white;border:none;padding:12px 24px;border-radius:8px;cursor:pointer}button:hover{background:#4f46e5}button:disabled{background:#4b5563}</style></head>
+<body><div class="container"><div class="canvas" id="canvas"></div>
+<div class="controls"><button id="playBtn">▶ Play</button></div></div>
+<script>
+const phases=[${phasesData.map(p => `{svg:\`${p.svg}\`}`).join(',')}];
+let current=0,playing=false,startTime=null;const canvas=document.getElementById('canvas'),playBtn=document.getElementById('playBtn');
+function render(i){canvas.innerHTML=phases[i].svg}
+function animate(ts){if(!startTime)startTime=ts;const p=Math.min((ts-startTime)/${phaseDuration * (phases.length - 1)},1);current=Math.min(Math.floor(p*(phases.length-1)),phases.length-2);render(current+(p>=1?1:0));if(p<1)requestAnimationFrame(animate);else{playing=false;playBtn.textContent='▶ Play';startTime=null}}
+playBtn.onclick=()=>{if(playing)return;playing=true;current=0;playBtn.textContent='Playing...';requestAnimationFrame(animate)};
+render(0);
+<\/script></body></html>`
+
+    const blob = new Blob([html], { type: 'text/html' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'diagram-animation.html'
+    a.click()
+    URL.revokeObjectURL(url)
+  }, [phases, phaseDuration])
+
+  // Helper to render SVG string to canvas
+  const renderSVGToCanvas = (svgContent, ctx, width, height) => {
+    return new Promise((resolve, reject) => {
+      const img = new window.Image()
+      img.onload = () => {
+        ctx.clearRect(0, 0, width, height)
+        ctx.drawImage(img, 0, 0)
+        URL.revokeObjectURL(img.src)
+        resolve()
+      }
+      img.onerror = () => {
+        URL.revokeObjectURL(img.src)
+        reject(new Error('Failed to load SVG'))
+      }
+      const blob = new Blob([svgContent], { type: 'image/svg+xml' })
+      img.src = URL.createObjectURL(blob)
+    })
+  }
+
+  // Build SVG string from parsed elements with proper escaping
+  const buildSVGFrame = useCallback((width, height, fromIdx, toIdx, easedProgress) => {
+    const { scale, offsetX, offsetY } = canvasTransform
+    const fromAlignment = phaseAlignments[fromIdx] || { offsetX: 0, offsetY: 0 }
+    const toAlignment = phaseAlignments[toIdx] || { offsetX: 0, offsetY: 0 }
+    const fromParsed = parseSVGElements(phases[fromIdx].svgContent)
+    const toParsed = parseSVGElements(phases[toIdx].svgContent)
+
+    let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
+    svg += `<g transform="translate(${offsetX * 2}, ${offsetY * 2}) scale(${scale * 2})">`
+
+    const renderElements = (elements, alignment, opacity) => {
+      let s = `<g transform="translate(${alignment.offsetX}, ${alignment.offsetY})" opacity="${opacity}">`
+      for (const el of elements) {
+        if (el.type === 'text') {
+          s += `<text x="${el.x}" y="${el.y}" fill="${escapeXml(el.fill)}" font-size="${el.fontSize}" font-family="${escapeXml(el.fontFamily)}" opacity="${el.opacity}"`
+          if (el.transform) s += ` transform="${escapeXml(el.transform)}"`
+          s += '>'
+          for (const line of el.textLines || []) {
+            s += `<tspan`
+            if (line.x !== null) s += ` x="${line.x}"`
+            if (line.y !== null) s += ` y="${line.y}"`
+            if (line.dy !== null) s += ` dy="${line.dy}"`
+            s += `>${escapeXml(line.text)}</tspan>`
+          }
+          s += '</text>'
+        } else {
+          s += `<path d="${escapeXml(el.pathData)}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}"`
+          if (el.transform) s += ` transform="${escapeXml(el.transform)}"`
+          s += '/>'
+        }
+      }
+      return s + '</g>'
+    }
+
+    svg += renderElements(fromParsed.elements, fromAlignment, 1 - easedProgress)
+    svg += renderElements(toParsed.elements, toAlignment, easedProgress)
+    svg += '</g></svg>'
+
+    return svg
+  }, [phases, canvasTransform, phaseAlignments])
+
+  // Generate GIF blob with reconstructed SVG frames
+  const generateGIF = useCallback(async () => {
+    const width = 800, height = 600, fps = 30
+    const frames = []
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+
+    const totalFrames = Math.ceil((phaseDuration * (phases.length - 1)) / (1000 / fps))
+
+    for (let frameIdx = 0; frameIdx <= totalFrames; frameIdx++) {
+      const progress = frameIdx / totalFrames
+      const transitionProgress = progress * (phases.length - 1)
+      const fromIdx = Math.min(Math.floor(transitionProgress), phases.length - 2)
+      const localProgress = transitionProgress - fromIdx
+      const toIdx = fromIdx + 1
+
+      const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+      const easedProgress = ease(localProgress)
+
+      const svgContent = buildSVGFrame(width, height, fromIdx, toIdx, easedProgress)
+
+      try {
+        await renderSVGToCanvas(svgContent, ctx, width, height)
+        frames.push({ imageData: ctx.getImageData(0, 0, width, height), delay: Math.round(1000 / fps) })
+      } catch (e) {
+        console.error('Frame render failed:', e, 'SVG sample:', svgContent.substring(0, 300))
+        throw new Error(`Frame ${frameIdx} render failed: ${e.message}`)
+      }
+    }
+
+    console.log('Encoding GIF with', frames.length, 'frames')
+    const gif = await encode({ width, height, frames })
+    return new Blob([gif], { type: 'image/gif' })
+  }, [phases, phaseDuration, buildSVGFrame])
+
+  // Export to GIF (download)
+  const exportToGIF = useCallback(async () => {
+    if (phases.length < 2 || isExporting) return
+    setIsExporting(true)
+    try {
+      const blob = await generateGIF()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'diagram-animation.gif'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error('GIF export failed:', error)
+      alert('GIF export failed: ' + (error?.message || error?.toString() || JSON.stringify(error)))
+    } finally {
+      setIsExporting(false)
+    }
+  }, [phases, isExporting, generateGIF])
+
+  // Copy GIF to clipboard
+  // Export to WebM with reconstructed SVG frames
+  const exportToWebM = useCallback(async () => {
+    if (phases.length < 2 || isExporting) return
+    setIsExporting(true)
+    try {
+      const width = 800, height = 600, fps = 30
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+
+      const stream = canvas.captureStream(fps)
+      const mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp9' })
+      const chunks = []
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data)
+      }
+
+      const recordingDone = new Promise((resolve) => {
+        mediaRecorder.onstop = resolve
+      })
+
+      mediaRecorder.start()
+
+      const totalDuration = phaseDuration * (phases.length - 1)
+      const totalFrames = Math.ceil(totalDuration / (1000 / fps))
+
+      for (let frameIdx = 0; frameIdx <= totalFrames; frameIdx++) {
+        const progress = frameIdx / totalFrames
+        const transitionProgress = progress * (phases.length - 1)
+        const fromIdx = Math.min(Math.floor(transitionProgress), phases.length - 2)
+        const localProgress = transitionProgress - fromIdx
+        const toIdx = fromIdx + 1
+
+        const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+        const easedProgress = ease(localProgress)
+
+        const svgContent = buildSVGFrame(width, height, fromIdx, toIdx, easedProgress)
+        await renderSVGToCanvas(svgContent, ctx, width, height)
+
+        // Wait for frame timing
+        await new Promise(r => setTimeout(r, 1000 / fps))
+      }
+
+      mediaRecorder.stop()
+      await recordingDone
+
+      const blob = new Blob(chunks, { type: 'video/webm' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'diagram-animation.webm'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error('WebM export failed:', error)
+      alert('WebM export failed: ' + (error?.message || error?.toString() || JSON.stringify(error)))
+    } finally {
+      setIsExporting(false)
+    }
+  }, [phases, phaseDuration, isExporting, buildSVGFrame])
+
   const excalidrawUrl = `https://excalidraw.com${theme === 'dark' ? '#theme=dark' : ''}`
 
   return (
     <div className="excalidraw-page">
-      <iframe
-        src={excalidrawUrl}
-        title="Excalidraw"
-        style={{
-          width: '100%',
-          height: '100%',
-          border: 'none'
-        }}
-        allow="clipboard-read; clipboard-write"
-      />
+      <div className={`excalidraw-main ${sidebarOpen ? 'sidebar-open' : ''}`}>
+        <iframe
+          src={excalidrawUrl}
+          title="Excalidraw"
+          style={{ width: '100%', height: '100%', border: 'none' }}
+          allow="clipboard-read; clipboard-write"
+        />
+      </div>
+
+      {/* Sidebar toggle */}
+      <button
+        className={`animator-sidebar-toggle ${sidebarOpen ? 'open' : ''}`}
+        onClick={() => setSidebarOpen(!sidebarOpen)}
+        title={sidebarOpen ? 'Close animator' : 'Open animator panel'}
+      >
+        {sidebarOpen ? (
+          <ChevronRight size={16} />
+        ) : (
+          <>
+            <Film size={16} />
+            <span className="toggle-label">Animate</span>
+          </>
+        )}
+      </button>
+
+      {/* Animator sidebar */}
+      <div className={`excalidraw-animator-sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <div className="animator-sidebar-content">
+          <div className="animator-header">
+            <h3>Animator</h3>
+            <button className="add-phase-btn" onClick={addPhaseFromClipboard} title="Add phase from clipboard">
+              <Plus size={14} /> Add Phase
+            </button>
+          </div>
+
+          {/* Phase list */}
+          <div className="animator-phases">
+            {phases.length === 0 ? (
+              <div className="no-phases">
+                <p>No phases yet</p>
+                <p className="hint">Copy SVG from Excalidraw (Ctrl+C) then click "Add Phase"</p>
+              </div>
+            ) : (
+              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                <SortableContext items={phases.map(p => p.id)} strategy={verticalListSortingStrategy}>
+                  {phases.map((phase, idx) => (
+                    <SortablePhaseItem
+                      key={phase.id}
+                      phase={phase}
+                      index={idx}
+                      isActive={idx === currentPhaseIndex && !isPlaying}
+                      onSelect={setCurrentPhaseIndex}
+                      onDelete={deletePhase}
+                    />
+                  ))}
+                </SortableContext>
+              </DndContext>
+            )}
+          </div>
+
+          {/* Preview */}
+          {phases.length > 0 && (
+            <div className="animator-preview" ref={svgContainerRef} />
+          )}
+
+          {/* Controls */}
+          <div className="animator-mini-controls">
+            <button onClick={() => setCurrentPhaseIndex(Math.max(0, currentPhaseIndex - 1))} disabled={isPlaying || currentPhaseIndex === 0}>
+              <SkipBack size={14} />
+            </button>
+            <button onClick={togglePlayback} disabled={phases.length < 2} className="play-btn">
+              {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+            </button>
+            <button onClick={() => setCurrentPhaseIndex(Math.min(phases.length - 1, currentPhaseIndex + 1))} disabled={isPlaying || currentPhaseIndex >= phases.length - 1}>
+              <SkipForward size={14} />
+            </button>
+            <div className="export-dropdown" ref={exportMenuRef}>
+              <button
+                onClick={() => setShowExportMenu(!showExportMenu)}
+                disabled={phases.length < 2 || isExporting}
+                title="Export animation"
+              >
+                {isExporting ? '...' : <Download size={14} />}
+              </button>
+              {showExportMenu && (
+                <div className="export-menu">
+                  <button onClick={() => { exportToHTML(); setShowExportMenu(false) }}>
+                    HTML
+                  </button>
+                  <button onClick={() => { exportToGIF(); setShowExportMenu(false) }}>
+                    GIF
+                  </button>
+                  <button onClick={() => { exportToWebM(); setShowExportMenu(false) }}>
+                    WebM
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

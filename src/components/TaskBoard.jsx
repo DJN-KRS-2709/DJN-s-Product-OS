@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
-import { Play, Clock, AlertOctagon, CheckCircle, Save, GripVertical, User, Filter, AlertTriangle, RefreshCw } from 'lucide-react'
+import { Play, Clock, AlertOctagon, CheckCircle, Save, GripVertical, User, Filter, AlertTriangle, RefreshCw, Plus, Pencil } from 'lucide-react'
+import AddTaskModal from './AddTaskModal'
 import {
   DndContext,
   DragOverlay,
@@ -182,6 +183,7 @@ function TaskBoard({ refreshKey, currentUser, demoMode }) {
     }
   })
   const [error, setError] = useState(null)
+  const [showAddModal, setShowAddModal] = useState(false)
 
   // Memoize filtered tasks to avoid recalculation on every render
   const filteredTasks = useMemo(() => {
@@ -482,6 +484,32 @@ What should I focus on first?`
     setEditContent('')
   }
 
+  const handleAddTask = async (newTask, targetColumn) => {
+    const taskWithId = {
+      ...newTask,
+      id: `task-${Date.now()}`,
+      subtasks: []
+    }
+    const newTasks = { ...tasks }
+    newTasks[targetColumn] = [...newTasks[targetColumn], taskWithId]
+    setTasks(newTasks)
+
+    const newContent = generateMarkdown(newTasks)
+    setContent(newContent)
+
+    try {
+      await fetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: newContent })
+      })
+    } catch (error) {
+      console.error('Failed to save new task:', error)
+    }
+
+    setShowAddModal(false)
+  }
+
   const columns = [
     { key: 'upNext', title: 'Up Next', icon: Clock, color: 'var(--accent-yellow)' },
     { key: 'inProgress', title: 'In Progress', icon: Play, color: 'var(--accent-blue)' },
@@ -542,20 +570,27 @@ What should I focus on first?`
       <header className="content-header">
         <h2>Task Board</h2>
         <div className="toolbar-actions">
-          <button
-            className={`btn ${!showAllTasks ? 'active' : ''}`}
-            onClick={() => {
-              const newValue = !showAllTasks
-              setShowAllTasks(newValue)
-              try { localStorage.setItem('pm-os-filter-tasks', newValue ? 'true' : 'false') } catch {}
-            }}
-            title={showAllTasks ? 'Show my tasks only' : 'Show all tasks'}
-          >
-            <Filter size={14} />
-            {showAllTasks ? 'All Tasks' : 'My Tasks'}
-          </button>
-          <button className="btn" onClick={handleEdit}>
-            Edit Tasks
+          <div className="btn-group">
+            <button
+              className={`btn ${!showAllTasks ? 'active' : ''}`}
+              onClick={() => {
+                const newValue = !showAllTasks
+                setShowAllTasks(newValue)
+                try { localStorage.setItem('pm-os-filter-tasks', newValue ? 'true' : 'false') } catch {}
+              }}
+              title={showAllTasks ? 'Show my tasks only' : 'Show all tasks'}
+            >
+              <Filter size={14} />
+              {showAllTasks ? 'All Tasks' : 'My Tasks'}
+            </button>
+            <button className="btn" onClick={handleEdit} title="Edit raw markdown">
+              <Pencil size={14} />
+              Edit
+            </button>
+          </div>
+          <button className="btn primary" onClick={() => setShowAddModal(true)}>
+            <Plus size={14} />
+            Add Task
           </button>
         </div>
       </header>
@@ -590,6 +625,13 @@ What should I focus on first?`
           </DragOverlay>
         </DndContext>
       </div>
+      {showAddModal && (
+        <AddTaskModal
+          currentUser={currentUser}
+          onSave={handleAddTask}
+          onClose={() => setShowAddModal(false)}
+        />
+      )}
     </>
   )
 }

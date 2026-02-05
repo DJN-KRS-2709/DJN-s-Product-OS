@@ -77,7 +77,7 @@ None`
   }
 ]
 
-function ReportPage({ currentUser, demoMode }) {
+function ReportPage({ currentUser, demoMode, embedded = false }) {
   const [reports, setReports] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -124,21 +124,39 @@ function ReportPage({ currentUser, demoMode }) {
     }
   }
 
+  const [tokenError, setTokenError] = useState(null)
+  const [tokenSuccess, setTokenSuccess] = useState(null)
+
   const saveToken = async () => {
     if (!tokenInput.trim()) return
     setSavingToken(true)
+    setTokenError(null)
+    setTokenSuccess(null)
     try {
       const res = await fetch('/api/jira/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user: currentUser, token: tokenInput.trim() })
       })
-      if (res.ok) {
-        setJiraAuthenticated(true)
-        setTokenInput('')
+      const data = await res.json()
+      if (res.ok && data.success) {
+        setTokenSuccess(data.displayName ? `Connected as ${data.displayName}` : 'Token verified and saved!')
+        setTimeout(() => {
+          setJiraAuthenticated(true)
+          setTokenInput('')
+        }, 1500)
+      } else {
+        setTokenError({
+          message: data.error || 'Failed to save token',
+          hint: data.hint
+        })
       }
     } catch (e) {
       console.error('Error saving token:', e)
+      setTokenError({
+        message: 'Network error',
+        hint: 'Could not connect to the server. Please try again.'
+      })
     } finally {
       setSavingToken(false)
     }
@@ -416,16 +434,18 @@ function ReportPage({ currentUser, demoMode }) {
   // Show Jira authentication UI if not authenticated (skip in demo mode)
   if (!jiraAuthenticated && !demoMode) {
     return (
-      <div className="report-page" data-tour="report-page">
-        <div className="report-header">
-          <div className="report-title">
-            <FileText size={24} />
-            <h1>Jira Updates</h1>
+      <div className={`report-page ${embedded ? 'embedded' : ''}`} data-tour="report-page">
+        {!embedded && (
+          <div className="report-header">
+            <div className="report-title">
+              <FileText size={24} />
+              <h1>Jira Updates</h1>
+            </div>
+            <p className="report-subtitle">
+              Send status updates to Jira tickets for all active bets
+            </p>
           </div>
-          <p className="report-subtitle">
-            Send status updates to Jira tickets for all active bets
-          </p>
-        </div>
+        )}
 
         <div className="jira-auth-card" data-tour="jira-auth">
           <Key size={32} className="jira-auth-icon" />
@@ -457,34 +477,63 @@ function ReportPage({ currentUser, demoMode }) {
               Save Token
             </button>
           </div>
+          {tokenError && (
+            <div className="jira-token-error">
+              <AlertCircle size={16} />
+              <div>
+                <strong>{tokenError.message}</strong>
+                {tokenError.hint && <p>{tokenError.hint}</p>}
+              </div>
+            </div>
+          )}
+          {tokenSuccess && (
+            <div className="jira-token-success">
+              <Check size={16} />
+              <span>{tokenSuccess}</span>
+            </div>
+          )}
           <p className="jira-auth-note">
             Your token will be stored securely in Secret Manager and used with your email: <strong>{currentUser}@spotify.com</strong>
           </p>
+          <details className="jira-auth-help">
+            <summary>How to create a Jira API token</summary>
+            <ol>
+              <li>Click the link above to open Atlassian account settings</li>
+              <li>Click <strong>"Create API token"</strong></li>
+              <li>Give it a name like "PM OS"</li>
+              <li>Copy the generated token and paste it above</li>
+            </ol>
+            <p><em>Note: The token is only shown once. If you lose it, create a new one.</em></p>
+          </details>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="report-page" data-tour="report-page">
-      <div className="report-header">
-        <div className="report-title">
-          <FileText size={24} />
-          <h1>Jira Updates</h1>
-        </div>
-        <div className="report-header-right">
-          <span className="jira-connected">
-            <Check size={14} />
-            Connected as {currentUser}@spotify.com
-          </span>
-          <button onClick={logout} className="jira-logout-btn" title="Disconnect from Jira">
-            <LogOut size={14} />
-          </button>
-        </div>
-      </div>
-      <p className="report-subtitle">
-        Send status updates to Jira tickets for all active bets
-      </p>
+    <div className={`report-page ${embedded ? 'embedded' : ''}`} data-tour="report-page">
+      {!embedded && (
+        <>
+          <div className="report-header">
+            <div className="report-title">
+              <FileText size={24} />
+              <h1>Jira Updates</h1>
+            </div>
+            <div className="report-header-right">
+              <span className="jira-connected">
+                <Check size={14} />
+                Connected as {currentUser}@spotify.com
+              </span>
+              <button onClick={logout} className="jira-logout-btn" title="Disconnect from Jira">
+                <LogOut size={14} />
+              </button>
+            </div>
+          </div>
+          <p className="report-subtitle">
+            Send status updates to Jira tickets for all active bets
+          </p>
+        </>
+      )}
 
       {reports.length === 0 ? (
         <div className="report-empty">

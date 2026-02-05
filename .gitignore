@@ -45,3 +45,8 @@ public/downloads/
 __pycache__/
 *.pyc
 requirements.txt
+.google-oauth-secret
+.slack-bot-token
+.slack-client-id
+.slack-client-secret
+dbt-project-data/

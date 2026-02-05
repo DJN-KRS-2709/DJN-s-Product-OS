@@ -199,34 +199,67 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
 const GOOGLE_CLIENT_ID = '789210833395-smp4r6e3e45kk03oqejdmset646kikqn.apps.googleusercontent.com';
 const REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `${BACKEND_URL}/api/auth/google/callback`;
 
-// Google client secret - loaded from Secret Manager or env
+// Google client secret - loaded from Secret Manager, env, or local file
 let googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || null;
+let googleSecretLoadError = null; // Track last error for diagnostics
 
-// Load Google client secret from Secret Manager
-async function loadGoogleClientSecret() {
+// Local file path for Google secret (fallback when Secret Manager unavailable)
+const GOOGLE_SECRET_LOCAL_PATH = path.join(__dirname, '.google-oauth-secret');
+
+// Load Google client secret - tries multiple sources
+async function loadGoogleClientSecret(forceRetry = false) {
   // If already set from env, use that
   if (googleClientSecret) {
-    console.log('Using Google client secret from environment');
     return googleClientSecret;
   }
 
+  // If force retry, reset cooldown to allow Secret Manager access
+  if (forceRetry && !secretManagerAvailable) {
+    console.log('Force retry: resetting Secret Manager cooldown');
+    secretManagerAvailable = true;
+  }
+
+  // Try Secret Manager first
   const client = getSecretManagerClient();
   if (client) {
     try {
       const secretName = `projects/${GCP_PROJECT}/secrets/google-oauth-client-secret/versions/latest`;
       const result = await withTimeout(
         client.accessSecretVersion({ name: secretName }),
-        5000 // 5 second timeout
+        8000 // 8 second timeout (increased from 5)
       );
       if (result) {
         const [version] = result;
         googleClientSecret = version.payload.data.toString('utf8');
+        googleSecretLoadError = null;
         console.log('Loaded Google client secret from Secret Manager');
+        // Also save locally as backup
+        try {
+          await fs.writeFile(GOOGLE_SECRET_LOCAL_PATH, googleClientSecret, 'utf8');
+        } catch (e) {
+          // Ignore write errors
+        }
         return googleClientSecret;
       }
     } catch (e) {
+      googleSecretLoadError = `Secret Manager: ${e.message}`;
       console.log('Could not load Google client secret from Secret Manager:', e.message);
     }
+  } else {
+    googleSecretLoadError = 'Secret Manager client not available';
+  }
+
+  // Try local file fallback
+  try {
+    const localSecret = await fs.readFile(GOOGLE_SECRET_LOCAL_PATH, 'utf8');
+    if (localSecret && localSecret.trim()) {
+      googleClientSecret = localSecret.trim();
+      googleSecretLoadError = null;
+      console.log('Loaded Google client secret from local file');
+      return googleClientSecret;
+    }
+  } catch (e) {
+    // No local file, that's ok
   }
 
   return null;
@@ -263,65 +296,114 @@ const slackAuthMode = new Map();
 let openaiApiKey = process.env.OPENAI_API_KEY || null;
 const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
-// Load Slack credentials from Secret Manager (with timeout)
-async function loadSlackSecrets() {
+// Local file paths for Slack secrets (fallback when Secret Manager unavailable)
+const SLACK_TOKEN_LOCAL_PATH = path.join(__dirname, '.slack-bot-token');
+const SLACK_CLIENT_ID_LOCAL_PATH = path.join(__dirname, '.slack-client-id');
+const SLACK_CLIENT_SECRET_LOCAL_PATH = path.join(__dirname, '.slack-client-secret');
+
+// Load Slack credentials from Secret Manager (with timeout and local fallback)
+async function loadSlackSecrets(forceRetry = false) {
+  // If force retry, reset cooldown
+  if (forceRetry && !secretManagerAvailable) {
+    console.log('Slack secrets: Force retry, resetting Secret Manager cooldown');
+    secretManagerAvailable = true;
+  }
+
   const client = getSecretManagerClient();
-  if (!client) return;
 
   // Load Slack Bot User Token (for token mode)
   if (!slackUserToken) {
-    try {
-      const result = await withTimeout(
-        client.accessSecretVersion({
-          name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
-        }),
-        5000
-      );
-      if (result) {
-        const [version] = result;
-        slackUserToken = version.payload.data.toString('utf8');
-        console.log('Loaded Slack bot user token from Secret Manager');
+    // Try Secret Manager first
+    if (client) {
+      try {
+        const result = await withTimeout(
+          client.accessSecretVersion({
+            name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
+          }),
+          8000
+        );
+        if (result) {
+          const [version] = result;
+          slackUserToken = version.payload.data.toString('utf8');
+          console.log('Loaded Slack bot user token from Secret Manager');
+          // Save locally as backup
+          try { await fs.writeFile(SLACK_TOKEN_LOCAL_PATH, slackUserToken, 'utf8'); } catch {}
+        }
+      } catch (e) {
+        if (e.code !== 5) console.log('Could not load Slack bot user token:', e.message);
       }
-    } catch (e) {
-      if (e.code !== 5) console.log('Could not load Slack bot user token:', e.message);
+    }
+    // Try local fallback
+    if (!slackUserToken) {
+      try {
+        const local = await fs.readFile(SLACK_TOKEN_LOCAL_PATH, 'utf8');
+        if (local?.trim()) {
+          slackUserToken = local.trim();
+          console.log('Loaded Slack bot user token from local file');
+        }
+      } catch {}
     }
   }
 
   // Load Slack Client ID (for OAuth mode)
   if (!slackClientId) {
-    try {
-      const result = await withTimeout(
-        client.accessSecretVersion({
-          name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
-        }),
-        5000
-      );
-      if (result) {
-        const [version] = result;
-        slackClientId = version.payload.data.toString('utf8');
-        console.log('Loaded Slack client ID from Secret Manager');
+    if (client) {
+      try {
+        const result = await withTimeout(
+          client.accessSecretVersion({
+            name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
+          }),
+          8000
+        );
+        if (result) {
+          const [version] = result;
+          slackClientId = version.payload.data.toString('utf8');
+          console.log('Loaded Slack client ID from Secret Manager');
+          try { await fs.writeFile(SLACK_CLIENT_ID_LOCAL_PATH, slackClientId, 'utf8'); } catch {}
+        }
+      } catch (e) {
+        if (e.code !== 5) console.log('Could not load Slack client ID:', e.message);
       }
-    } catch (e) {
-      if (e.code !== 5) console.log('Could not load Slack client ID:', e.message);
+    }
+    if (!slackClientId) {
+      try {
+        const local = await fs.readFile(SLACK_CLIENT_ID_LOCAL_PATH, 'utf8');
+        if (local?.trim()) {
+          slackClientId = local.trim();
+          console.log('Loaded Slack client ID from local file');
+        }
+      } catch {}
     }
   }
 
   // Load Slack Client Secret (for OAuth mode)
   if (!slackClientSecret) {
-    try {
-      const result = await withTimeout(
-        client.accessSecretVersion({
-          name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
-        }),
-        5000
-      );
-      if (result) {
-        const [version] = result;
-        slackClientSecret = version.payload.data.toString('utf8');
-        console.log('Loaded Slack client secret from Secret Manager');
+    if (client) {
+      try {
+        const result = await withTimeout(
+          client.accessSecretVersion({
+            name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
+          }),
+          8000
+        );
+        if (result) {
+          const [version] = result;
+          slackClientSecret = version.payload.data.toString('utf8');
+          console.log('Loaded Slack client secret from Secret Manager');
+          try { await fs.writeFile(SLACK_CLIENT_SECRET_LOCAL_PATH, slackClientSecret, 'utf8'); } catch {}
+        }
+      } catch (e) {
+        if (e.code !== 5) console.log('Could not load Slack client secret:', e.message);
       }
-    } catch (e) {
-      if (e.code !== 5) console.log('Could not load Slack client secret:', e.message);
+    }
+    if (!slackClientSecret) {
+      try {
+        const local = await fs.readFile(SLACK_CLIENT_SECRET_LOCAL_PATH, 'utf8');
+        if (local?.trim()) {
+          slackClientSecret = local.trim();
+          console.log('Loaded Slack client secret from local file');
+        }
+      } catch {}
     }
   }
 }
@@ -647,6 +729,163 @@ app.post('/api/refresh', async (req, res) => {
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', mode: 'local' });
+});
+
+// Integrations health/diagnostics endpoint
+app.get('/api/health/integrations', async (req, res) => {
+  const username = req.query.user;
+  const integrations = {};
+
+  // 1. Secret Manager status
+  integrations.secretManager = {
+    available: secretManagerAvailable,
+    inCooldown: Date.now() < secretManagerCooldownUntil,
+    cooldownEnds: secretManagerCooldownUntil > Date.now()
+      ? new Date(secretManagerCooldownUntil).toISOString()
+      : null
+  };
+
+  // 2. Workspace/Git status
+  try {
+    const { execSync } = require('child_process');
+    const gitStatus = execSync('git status --porcelain', {
+      cwd: WORKSPACE_ROOT,
+      encoding: 'utf8',
+      timeout: 5000
+    });
+    const gitRemote = execSync('git remote get-url origin 2>/dev/null || echo "none"', {
+      cwd: WORKSPACE_ROOT,
+      encoding: 'utf8',
+      timeout: 5000
+    }).trim();
+
+    integrations.workspace = {
+      status: 'ok',
+      path: WORKSPACE_ROOT,
+      hasUncommittedChanges: gitStatus.length > 0,
+      remoteUrl: gitRemote !== 'none' ? gitRemote : null,
+      isGitRepo: true
+    };
+  } catch (e) {
+    integrations.workspace = {
+      status: 'error',
+      path: WORKSPACE_ROOT,
+      error: e.message,
+      isGitRepo: false,
+      hint: e.message.includes('not a git repository')
+        ? 'Workspace is not a git repository. Git sync features will be disabled.'
+        : e.message.includes('Permission denied')
+        ? 'Cannot access workspace directory. Check file permissions.'
+        : 'Git command failed. Ensure git is installed and workspace is accessible.'
+    };
+  }
+
+  // 3. SSH key status (for git operations)
+  try {
+    const homeDir = process.env.HOME || require('os').homedir();
+    const sshDir = path.join(homeDir, '.ssh');
+    const possibleKeys = ['id_ed25519', 'id_rsa', 'id_ecdsa'];
+    const foundKeys = [];
+
+    for (const keyName of possibleKeys) {
+      try {
+        await fs.access(path.join(sshDir, keyName));
+        foundKeys.push(keyName);
+      } catch {
+        // Key doesn't exist
+      }
+    }
+
+    integrations.ssh = {
+      status: foundKeys.length > 0 ? 'ok' : 'warning',
+      keysFound: foundKeys,
+      hint: foundKeys.length === 0
+        ? 'No SSH keys found. Git operations to remote repositories may fail. Run: ssh-keygen -t ed25519'
+        : null
+    };
+  } catch (e) {
+    integrations.ssh = {
+      status: 'unknown',
+      error: e.message
+    };
+  }
+
+  // 4. Google Calendar OAuth
+  integrations.googleCalendar = {
+    configured: !!googleClientSecret,
+    lastError: googleSecretLoadError,
+    secretManagerAvailable,
+    hint: !googleClientSecret
+      ? `Google OAuth client secret not configured. ${googleSecretLoadError || 'Set GOOGLE_CLIENT_SECRET env var, add google-oauth-client-secret to Secret Manager, or create .google-oauth-secret file.'}`
+      : null
+  };
+
+  if (username) {
+    const tokens = await loadTokens(username);
+    integrations.googleCalendar.authenticated = !!tokens;
+    if (tokens?.expiry_date) {
+      integrations.googleCalendar.tokenExpiry = new Date(tokens.expiry_date).toISOString();
+      integrations.googleCalendar.tokenExpired = Date.now() >= tokens.expiry_date;
+    }
+  }
+
+  // 5. Slack status
+  integrations.slack = {
+    tokenModeAvailable: !!slackUserToken,
+    oauthModeAvailable: !!(slackClientId && slackClientSecret),
+    hint: !slackUserToken && !slackClientId
+      ? 'No Slack authentication configured. Add slack-bot-user-token (for token mode) or SLACK_CLIENT_ID + SLACK_CLIENT_SECRET (for OAuth) to Secret Manager.'
+      : null
+  };
+
+  if (username) {
+    const slackTokens = await loadSlackTokens(username);
+    integrations.slack.authenticated = !!slackTokens?.access_token || (slackUserToken && slackAuthMode.get(username) === 'token');
+    integrations.slack.mode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
+  }
+
+  // 6. Jira status
+  integrations.jira = {
+    baseUrl: JIRA_BASE_URL
+  };
+
+  if (username) {
+    const jiraToken = await loadJiraToken(username);
+    integrations.jira.authenticated = !!jiraToken;
+    integrations.jira.hint = !jiraToken
+      ? 'Jira API token not configured. Create one at: https://id.atlassian.com/manage-profile/security/api-tokens'
+      : null;
+  }
+
+  // 7. OpenAI (for AI features)
+  integrations.openai = {
+    configured: !!openaiApiKey,
+    hint: !openaiApiKey
+      ? 'OpenAI API key not configured. AI features (message refinement, draft generation) will be unavailable.'
+      : null
+  };
+
+  // 8. Terminal/PTY status
+  try {
+    const shellPath = process.env.SHELL || '/bin/sh';
+    await fs.access(shellPath, require('fs').constants.X_OK);
+    integrations.terminal = {
+      status: 'ok',
+      shell: shellPath,
+      workingDirectory: WORKSPACE_ROOT
+    };
+  } catch (e) {
+    integrations.terminal = {
+      status: 'error',
+      error: 'Shell not accessible',
+      hint: `Cannot execute shell at ${process.env.SHELL || '/bin/sh'}. Terminal features will not work.`
+    };
+  }
+
+  res.json({
+    timestamp: new Date().toISOString(),
+    integrations
+  });
 });
 
 // Version check endpoint - reads pm-os-version.json from workspace
@@ -1279,17 +1518,26 @@ app.delete('/api/excalidraw/delete', async (req, res) => {
 
 // Google OAuth routes
 app.get('/api/auth/google', async (req, res) => {
-  // Try to load secret if not already loaded
+  // Try to load secret if not already loaded - force retry on user action
   if (!googleClientSecret) {
-    await loadGoogleClientSecret();
+    console.log('Google OAuth: Secret not loaded, attempting to load (force retry)...');
+    await loadGoogleClientSecret(true); // Force retry bypasses cooldown
     if (googleClientSecret) {
       initializeOAuthClient();
+      console.log('Google OAuth: Secret loaded successfully on retry');
     }
   }
 
   if (!googleClientSecret) {
+    console.log('Google OAuth: Failed to load secret. Last error:', googleSecretLoadError);
     return res.status(500).json({
-      error: 'Google OAuth not configured. Set GOOGLE_CLIENT_SECRET or add google-oauth-client-secret to Secret Manager.'
+      error: 'Google OAuth not configured',
+      details: googleSecretLoadError || 'Could not load client secret from any source',
+      hint: 'Set GOOGLE_CLIENT_SECRET env var, add google-oauth-client-secret to Secret Manager, or create .google-oauth-secret file',
+      secretManagerAvailable,
+      secretManagerCooldownUntil: secretManagerCooldownUntil > Date.now()
+        ? new Date(secretManagerCooldownUntil).toISOString()
+        : null
     });
   }
 
@@ -1919,10 +2167,57 @@ app.post('/api/jira/token', express.json(), async (req, res) => {
     return res.status(400).json({ error: 'User and token required' });
   }
 
-  if (await saveJiraToken(user, token)) {
-    res.json({ success: true });
-  } else {
-    res.status(500).json({ error: 'Failed to save token' });
+  // Validate the token by making a test API call
+  const jiraEmail = `${user}@spotify.com`;
+  const auth = Buffer.from(`${jiraEmail}:${token}`).toString('base64');
+
+  try {
+    const testResponse = await fetch(`${JIRA_BASE_URL}/rest/api/3/myself`, {
+      headers: {
+        'Authorization': `Basic ${auth}`,
+        'Accept': 'application/json'
+      }
+    });
+
+    if (!testResponse.ok) {
+      if (testResponse.status === 401) {
+        return res.status(400).json({
+          error: 'Invalid API token',
+          hint: 'The token was rejected by Jira. Make sure you created an API token (not your password) at https://id.atlassian.com/manage-profile/security/api-tokens'
+        });
+      } else if (testResponse.status === 403) {
+        return res.status(400).json({
+          error: 'Access denied',
+          hint: 'Your account may not have access to this Jira instance. Contact your Jira administrator.'
+        });
+      } else {
+        return res.status(400).json({
+          error: `Jira returned status ${testResponse.status}`,
+          hint: 'Could not verify the token. Please try again.'
+        });
+      }
+    }
+
+    const userData = await testResponse.json();
+
+    // Token is valid, save it
+    if (await saveJiraToken(user, token)) {
+      res.json({
+        success: true,
+        verified: true,
+        accountId: userData.accountId,
+        displayName: userData.displayName,
+        emailAddress: userData.emailAddress
+      });
+    } else {
+      res.status(500).json({ error: 'Failed to save token' });
+    }
+  } catch (e) {
+    console.error('Jira token validation error:', e);
+    res.status(500).json({
+      error: 'Failed to validate token',
+      hint: `Could not connect to Jira: ${e.message}`
+    });
   }
 });
 
@@ -2574,10 +2869,18 @@ app.post('/api/groove/link', express.json(), async (req, res) => {
 });
 
 // Slack OAuth routes
-app.get('/api/auth/slack', (req, res) => {
+app.get('/api/auth/slack', async (req, res) => {
+  // Force retry loading secrets if not available
+  if (!slackClientId || !slackClientSecret) {
+    console.log('Slack OAuth: Secrets not loaded, attempting force retry...');
+    await loadSlackSecrets(true);
+  }
+
   if (!slackClientId || !slackClientSecret) {
     return res.status(500).json({
-      error: 'Slack OAuth not configured. Add slack-client-id and slack-client-secret to Secret Manager or set environment variables.'
+      error: 'Slack OAuth not configured',
+      details: 'Could not load Slack client credentials from Secret Manager or local files',
+      hint: 'Add SLACK_CLIENT_ID and SLACK_CLIENT_SECRET to Secret Manager, set environment variables, or create .slack-client-id and .slack-client-secret files'
     });
   }
 
@@ -2647,6 +2950,12 @@ app.get('/api/auth/slack/callback', async (req, res) => {
 
 app.get('/api/auth/slack/status', async (req, res) => {
   const username = req.query.user || req.headers['x-pm-user'];
+
+  // Force retry loading secrets if any are missing
+  if (!slackUserToken || !slackClientId || !slackClientSecret) {
+    await loadSlackSecrets(true);
+  }
+
   const currentMode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
 
   // Check what modes are available
@@ -2686,6 +2995,11 @@ app.post('/api/auth/slack/mode', async (req, res) => {
 
   if (mode !== 'token' && mode !== 'oauth') {
     return res.status(400).json({ error: 'Mode must be "token" or "oauth"' });
+  }
+
+  // Force retry loading secrets if the requested mode isn't available
+  if ((mode === 'token' && !slackUserToken) || (mode === 'oauth' && (!slackClientId || !slackClientSecret))) {
+    await loadSlackSecrets(true);
   }
 
   // Validate mode is available
@@ -3714,6 +4028,376 @@ app.post('/api/metrics/python', async (req, res) => {
   }
 });
 
+// ============================================================================
+// dbt Semantic Layer API
+// ============================================================================
+
+// dbt project configuration: use DBT_PROJECT_ROOT to override, otherwise clone from Git
+const DBT_REPO = 'git@ghe.spotify.net:jamals/pm-os-dbt.git';
+const DBT_PROJECT_ROOT = process.env.DBT_PROJECT_ROOT || path.join(__dirname, 'dbt-project-data');
+const DBT_METRICS_PATH = 'metric-manager-ui/public/data/metrics.json';
+
+// Cache for dbt catalog
+let dbtCatalogCache = null;
+let dbtCatalogCacheTime = 0;
+const DBT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+// Sync dbt project repo on startup (clone if missing, pull if exists)
+async function syncDbtRepo() {
+  // If DBT_PROJECT_ROOT is explicitly set, use that directly (no sync)
+  if (process.env.DBT_PROJECT_ROOT) {
+    console.log(`Using dbt project: ${process.env.DBT_PROJECT_ROOT}`);
+    return;
+  }
+
+  const { execSync } = require('child_process');
+  const dbtDir = path.join(__dirname, 'dbt-project-data');
+
+  try {
+    await fs.access(path.join(dbtDir, '.git'));
+    // Repo exists, pull latest
+    console.log('Pulling latest dbt project...');
+    execSync('git pull', { cwd: dbtDir, stdio: 'pipe' });
+  } catch {
+    // .git doesn't exist - remove directory if it exists and clone fresh
+    try {
+      await fs.rm(dbtDir, { recursive: true, force: true });
+    } catch {
+      // Directory doesn't exist, that's fine
+    }
+    console.log(`Cloning dbt repo: ${DBT_REPO}`);
+    execSync(`git clone ${DBT_REPO} dbt-project-data`, {
+      cwd: __dirname,
+      stdio: 'pipe'
+    });
+  }
+
+  console.log(`dbt project synced: ${dbtDir}`);
+}
+
+// Load dbt catalog from local file
+async function loadDbtCatalog(forceRefresh = false) {
+  // Check cache (unless forcing refresh)
+  if (!forceRefresh && dbtCatalogCache && Date.now() - dbtCatalogCacheTime < DBT_CACHE_TTL) {
+    return dbtCatalogCache;
+  }
+
+  if (!DBT_PROJECT_ROOT) {
+    throw new Error('dbt project not configured. Set DBT_REPO or DBT_PROJECT_ROOT environment variable.');
+  }
+
+  const metricsPath = path.join(DBT_PROJECT_ROOT, DBT_METRICS_PATH);
+  try {
+    const content = await fs.readFile(metricsPath, 'utf-8');
+    const catalog = JSON.parse(content);
+    console.log('Loaded dbt catalog from:', metricsPath);
+
+    dbtCatalogCache = catalog;
+    dbtCatalogCacheTime = Date.now();
+    return catalog;
+  } catch (e) {
+    throw new Error(`Failed to load dbt catalog from ${metricsPath}: ${e.message}`);
+  }
+}
+
+// Generate SQL from metric and semantic model definition
+function generateDbtSql(metric, semanticModel, options = {}) {
+  const {
+    dimensions = [],
+    timeGrain = 'month',
+    dateRange = 'last_12_months',
+    filters = []
+  } = options;
+
+  // Find the measure for this metric
+  const measureName = metric.type_params?.measure;
+  if (!measureName) {
+    throw new Error(`Metric ${metric.name} does not have a measure defined`);
+  }
+
+  const measure = semanticModel.measures?.find(m => m.name === measureName);
+  if (!measure) {
+    throw new Error(`Measure ${measureName} not found in semantic model ${semanticModel.name}`);
+  }
+
+  // Get the time dimension from semantic model defaults
+  const timeDimension = semanticModel.defaults?.agg_time_dimension || 'created_date';
+
+  // Resolve the model name from ref() syntax
+  let tableName = semanticModel.model || '';
+  const refMatch = tableName.match(/ref\(['"](.+)['"]\)/);
+  if (refMatch) {
+    tableName = refMatch[1];
+  }
+
+  // Map aggregation types
+  const aggMap = {
+    'count': 'COUNT',
+    'count_distinct': 'COUNT(DISTINCT',
+    'sum': 'SUM',
+    'avg': 'AVG',
+    'min': 'MIN',
+    'max': 'MAX'
+  };
+
+  const aggFunc = aggMap[measure.agg] || 'COUNT';
+  const isCountDistinct = measure.agg === 'count_distinct';
+
+  // Generate aggregation expression
+  let aggExpr;
+  if (isCountDistinct) {
+    aggExpr = `COUNT(DISTINCT ${measure.expr})`;
+  } else {
+    aggExpr = `${aggFunc}(${measure.expr})`;
+  }
+
+  // Map time grain to BigQuery functions
+  const grainMap = {
+    'day': `DATE(${timeDimension})`,
+    'week': `DATE_TRUNC(${timeDimension}, WEEK)`,
+    'month': `DATE_TRUNC(${timeDimension}, MONTH)`,
+    'quarter': `DATE_TRUNC(${timeDimension}, QUARTER)`,
+    'year': `DATE_TRUNC(${timeDimension}, YEAR)`
+  };
+
+  const periodExpr = grainMap[timeGrain] || grainMap['month'];
+
+  // Map date range to WHERE clause
+  const dateRangeMap = {
+    'last_7_days': `${timeDimension} >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)`,
+    'last_30_days': `${timeDimension} >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)`,
+    'last_90_days': `${timeDimension} >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY)`,
+    'last_12_months': `${timeDimension} >= DATE_SUB(CURRENT_DATE(), INTERVAL 12 MONTH)`,
+    'last_24_months': `${timeDimension} >= DATE_SUB(CURRENT_DATE(), INTERVAL 24 MONTH)`,
+    'ytd': `EXTRACT(YEAR FROM ${timeDimension}) = EXTRACT(YEAR FROM CURRENT_DATE())`,
+    'all_time': '1=1'
+  };
+
+  const dateFilter = dateRangeMap[dateRange] || dateRangeMap['last_12_months'];
+
+  // Build SELECT clause
+  const selectParts = [`  ${periodExpr} AS period`];
+
+  // Add dimensions
+  for (const dim of dimensions) {
+    const dimDef = semanticModel.dimensions?.find(d => d.name === dim);
+    if (dimDef) {
+      selectParts.push(`  ${dim}`);
+    }
+  }
+
+  // Add metric
+  selectParts.push(`  ${aggExpr} AS ${metric.name}`);
+
+  // Build WHERE clause
+  const whereParts = [dateFilter];
+  for (const filter of filters) {
+    if (filter.dimension && filter.value) {
+      const operator = filter.operator || '=';
+      whereParts.push(`${filter.dimension} ${operator} '${filter.value}'`);
+    }
+  }
+
+  // Build GROUP BY clause
+  const groupByParts = ['1']; // period is always first
+  for (let i = 0; i < dimensions.length; i++) {
+    groupByParts.push(String(i + 2));
+  }
+
+  // Build ORDER BY clause
+  const orderByParts = ['1']; // order by period
+  for (let i = 0; i < dimensions.length; i++) {
+    orderByParts.push(String(i + 2));
+  }
+
+  // Construct SQL
+  const sql = `SELECT
+${selectParts.join(',\n')}
+FROM \`fine-pm-em-staff.pm_metrics.${tableName}\`
+WHERE ${whereParts.join('\n  AND ')}
+GROUP BY ${groupByParts.join(', ')}
+ORDER BY ${orderByParts.join(', ')}`;
+
+  return sql;
+}
+
+// Find semantic model for a metric
+function findSemanticModelForMetric(catalog, metricName) {
+  const metric = catalog.metrics?.find(m => m.name === metricName);
+  if (!metric) {
+    return { metric: null, semanticModel: null };
+  }
+
+  // Simple metrics have a measure that maps to a semantic model
+  const measureName = metric.type_params?.measure;
+  if (!measureName) {
+    return { metric, semanticModel: null };
+  }
+
+  // Find the semantic model that contains this measure
+  for (const sm of catalog.semanticModels || []) {
+    if (sm.measures?.some(m => m.name === measureName)) {
+      return { metric, semanticModel: sm };
+    }
+  }
+
+  return { metric, semanticModel: null };
+}
+
+// GET /api/metrics/dbt/catalog - Load metrics catalog
+app.get('/api/metrics/dbt/catalog', async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === 'true';
+    const catalog = await loadDbtCatalog(forceRefresh);
+
+    // Enrich metrics with their semantic model info
+    const enrichedMetrics = (catalog.metrics || []).map(metric => {
+      const { semanticModel } = findSemanticModelForMetric(catalog, metric.name);
+      return {
+        ...metric,
+        semanticModelName: semanticModel?.name || null,
+        dimensions: semanticModel?.dimensions || [],
+        timeDimension: semanticModel?.defaults?.agg_time_dimension || null
+      };
+    });
+
+    res.json({
+      metrics: enrichedMetrics,
+      semanticModels: catalog.semanticModels || [],
+      models: catalog.models || [],
+      cachedAt: new Date(dbtCatalogCacheTime).toISOString(),
+      source: DBT_PROJECT_ROOT ? 'local' : 'github'
+    });
+  } catch (error) {
+    console.error('dbt catalog error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/metrics/dbt/query - Generate SQL without executing
+app.post('/api/metrics/dbt/query', async (req, res) => {
+  try {
+    const { metricName, dimensions, timeGrain, dateRange, filters } = req.body;
+
+    if (!metricName) {
+      return res.status(400).json({ error: 'metricName is required' });
+    }
+
+    const catalog = await loadDbtCatalog();
+    const { metric, semanticModel } = findSemanticModelForMetric(catalog, metricName);
+
+    if (!metric) {
+      return res.status(404).json({ error: `Metric '${metricName}' not found` });
+    }
+
+    if (!semanticModel) {
+      return res.status(400).json({ error: `No semantic model found for metric '${metricName}'` });
+    }
+
+    // Validate dimensions
+    const validDimensions = semanticModel.dimensions?.map(d => d.name) || [];
+    const invalidDimensions = (dimensions || []).filter(d => !validDimensions.includes(d));
+    if (invalidDimensions.length > 0) {
+      return res.status(400).json({
+        error: `Invalid dimensions: ${invalidDimensions.join(', ')}. Valid options: ${validDimensions.join(', ')}`
+      });
+    }
+
+    const sql = generateDbtSql(metric, semanticModel, {
+      dimensions,
+      timeGrain,
+      dateRange,
+      filters
+    });
+
+    res.json({
+      sql,
+      metric: metric.name,
+      semanticModel: semanticModel.name,
+      dimensions: dimensions || [],
+      timeGrain: timeGrain || 'month',
+      dateRange: dateRange || 'last_12_months'
+    });
+  } catch (error) {
+    console.error('dbt query generation error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/metrics/dbt/execute - Generate and execute SQL
+app.post('/api/metrics/dbt/execute', async (req, res) => {
+  try {
+    const { metricName, dimensions, timeGrain, dateRange, filters } = req.body;
+
+    if (!metricName) {
+      return res.status(400).json({ error: 'metricName is required' });
+    }
+
+    const catalog = await loadDbtCatalog();
+    const { metric, semanticModel } = findSemanticModelForMetric(catalog, metricName);
+
+    if (!metric) {
+      return res.status(404).json({ error: `Metric '${metricName}' not found` });
+    }
+
+    if (!semanticModel) {
+      return res.status(400).json({ error: `No semantic model found for metric '${metricName}'` });
+    }
+
+    const sql = generateDbtSql(metric, semanticModel, {
+      dimensions,
+      timeGrain,
+      dateRange,
+      filters
+    });
+
+    // Execute against BigQuery
+    const bigquery = new BigQuery({
+      projectId: GCP_PROJECT
+    });
+
+    const options = {
+      query: sql,
+      location: 'EU',
+      maximumBytesBilled: '10000000000', // 10GB limit for safety
+    };
+
+    const [rows] = await bigquery.query(options);
+
+    // Get column names from the first row
+    const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+
+    // Detect column types for chart suggestions
+    const columnTypes = {};
+    if (rows.length > 0) {
+      for (const col of columns) {
+        const sample = rows[0][col];
+        if (typeof sample === 'number') {
+          columnTypes[col] = 'number';
+        } else if (sample instanceof Date || (typeof sample === 'string' && /^\d{4}-\d{2}-\d{2}/.test(sample))) {
+          columnTypes[col] = 'date';
+        } else {
+          columnTypes[col] = 'string';
+        }
+      }
+    }
+
+    res.json({
+      rows: rows.slice(0, 1000),
+      columns,
+      columnTypes,
+      totalRows: rows.length,
+      truncated: rows.length > 1000,
+      sql,
+      metric: metric.name,
+      semanticModel: semanticModel.name
+    });
+  } catch (error) {
+    console.error('dbt execute error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Sent Messages Tracking API
 // Record a sent message
 app.post('/api/messages/record', async (req, res) => {
@@ -3943,19 +4627,51 @@ wss.on('connection', async (ws) => {
     console.error(`[Terminal ${sessionId}] Failed to spawn PTY:`, spawnError.message);
     console.error(`[Terminal ${sessionId}] Shell: ${shell}, CWD: ${workingDir}`);
     console.error(`[Terminal ${sessionId}] ELECTRON_RUN_AS_NODE: ${process.env.ELECTRON_RUN_AS_NODE}`);
-    ws.send(JSON.stringify({ error: `Failed to start terminal: ${spawnError.message}` }));
+
+    // Provide specific error messages based on the error type
+    let errorType = 'unknown';
+    let errorMessage = spawnError.message;
+    let hint = null;
+
+    if (spawnError.message.includes('ENOENT') || spawnError.message.includes('spawn')) {
+      if (spawnError.message.includes(shell)) {
+        errorType = 'shell_not_found';
+        errorMessage = `Shell not found: ${shell}`;
+        hint = 'The configured shell does not exist. Try setting SHELL environment variable to /bin/bash or /bin/zsh.';
+      } else if (spawnError.message.includes('posix_spawnp')) {
+        errorType = 'spawn_helper_failed';
+        errorMessage = 'Terminal spawn helper failed';
+        hint = 'This is often caused by node-pty path issues in packaged apps. Check that app.asar.unpacked contains node-pty.';
+      } else {
+        errorType = 'spawn_failed';
+        hint = 'Could not spawn the terminal process. Check system permissions.';
+      }
+    } else if (spawnError.message.includes('EACCES') || spawnError.message.includes('permission')) {
+      errorType = 'permission_denied';
+      errorMessage = 'Permission denied';
+      hint = `Cannot execute shell at ${shell}. Check file permissions.`;
+    } else if (spawnError.message.includes('ENOTDIR') || spawnError.message.includes('not a directory')) {
+      errorType = 'invalid_directory';
+      errorMessage = `Working directory not accessible: ${workingDir}`;
+      hint = 'The workspace directory does not exist or is not accessible.';
+    }
+
+    ws.send(JSON.stringify({
+      type: 'error',
+      errorType,
+      error: errorMessage,
+      hint,
+      shell,
+      cwd: workingDir
+    }));
     ws.close();
     return;
   }
 
   console.log(`[Session ${sessionId}] Terminal started (PID: ${ptyProcess.pid}, cwd: ${workingDir})`);
 
-  // Auto-start Claude CLI after a brief delay for shell initialization
-  setTimeout(() => {
-    if (process.env.ANTHROPIC_API_KEY) {
-      ptyProcess.write('claude\n');
-    }
-  }, 500);
+  // Note: Claude CLI auto-start is handled by the client when opening via tasks/prepare
+  // The client sends startupCommand='claude' which is more reliable
 
   // Send PTY output to WebSocket
   ptyProcess.onData((data) => {
@@ -4037,11 +4753,19 @@ async function startServer() {
     console.warn('Workspace sync failed (continuing anyway):', e.message);
   }
 
+  // Sync dbt project repo (clone or pull) - but don't block on failure
+  try {
+    await syncDbtRepo();
+  } catch (e) {
+    console.warn('dbt repo sync failed (continuing anyway):', e.message);
+  }
+
   // Start server immediately - don't block on secrets
   server.listen(PORT, () => {
     console.log(`PM OS API running at http://localhost:${PORT}`);
     console.log(`Terminal WebSocket available at ws://localhost:${PORT}/terminal`);
     console.log(`Workspace: ${WORKSPACE_ROOT || 'not configured'}`);
+    console.log(`dbt Project: ${DBT_PROJECT_ROOT || 'not configured'}`);
 
     // Notify parent process (Electron) that server is ready
     if (process.send) {
