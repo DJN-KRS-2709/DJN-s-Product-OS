@@ -17,7 +17,7 @@ const FolderBrowser = lazy(() => import('./components/FolderBrowser'))
 const CalendarPage = lazy(() => import('./components/CalendarPage'))
 const UpdatesPage = lazy(() => import('./components/UpdatesPage'))
 const MetricsPage = lazy(() => import('./components/MetricsPage'))
-const AnalyticsPage = lazy(() => import('./components/AnalyticsPage'))
+const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
 
@@ -201,7 +201,7 @@ function App() {
               <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
               <Route path="/updates" element={<UpdatesPage currentUser={currentUser} demoMode={showTour} />} />
               <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
-              <Route path="/analytics" element={<AnalyticsPage currentUser={currentUser} />} />
+              <Route path="/settings" element={<SettingsPage currentUser={currentUser} />} />
               <Route path="/draw" element={<ExcalidrawPage />} />
               <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
               <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
