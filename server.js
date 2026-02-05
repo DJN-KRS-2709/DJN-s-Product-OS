@@ -1300,7 +1300,7 @@ app.get('/api/auth/google', async (req, res) => {
 
   const authUrl = oauth2Client.generateAuthUrl({
     access_type: 'offline',
-    scope: ['https://www.googleapis.com/auth/calendar.readonly'],
+    scope: ['https://www.googleapis.com/auth/calendar'],
     prompt: 'consent',
     state: username // Pass username through OAuth flow
   });
@@ -1502,6 +1502,335 @@ app.get('/api/calendar/week', async (req, res) => {
     res.json({ events });
   } catch (e) {
     console.error('Calendar API error:', e);
+    if (e.code === 401) {
+      await clearTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Calendar freebusy API - query availability for multiple attendees
+app.post('/api/calendar/freebusy', express.json(), async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getAuthenticatedClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
+
+  const { attendees, timeMin, timeMax } = req.body;
+  if (!attendees || !Array.isArray(attendees) || attendees.length === 0) {
+    return res.status(400).json({ error: 'attendees array required' });
+  }
+  if (!timeMin || !timeMax) {
+    return res.status(400).json({ error: 'timeMin and timeMax required' });
+  }
+
+  try {
+    const calendarApi = calendar({ version: 'v3', auth: client });
+
+    // Query freebusy for all attendees
+    const response = await calendarApi.freebusy.query({
+      requestBody: {
+        timeMin,
+        timeMax,
+        items: attendees.map(email => ({ id: email }))
+      }
+    });
+
+    // Transform response to a more usable format
+    const calendars = response.data.calendars || {};
+    const busyTimes = {};
+    for (const [email, data] of Object.entries(calendars)) {
+      busyTimes[email] = {
+        busy: data.busy || [],
+        errors: data.errors || []
+      };
+    }
+
+    res.json({ busyTimes, timeMin, timeMax });
+  } catch (e) {
+    console.error('Calendar freebusy error:', e);
+    if (e.code === 401) {
+      await clearTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Calendar events in time range with meeting type classification
+app.post('/api/calendar/events-in-range', express.json(), async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getAuthenticatedClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
+
+  const { timeMin, timeMax } = req.body;
+  if (!timeMin || !timeMax) {
+    return res.status(400).json({ error: 'timeMin and timeMax required' });
+  }
+
+  try {
+    const calendarApi = calendar({ version: 'v3', auth: client });
+
+    const response = await calendarApi.events.list({
+      calendarId: 'primary',
+      timeMin,
+      timeMax,
+      singleEvents: true,
+      orderBy: 'startTime'
+    });
+
+    // Classify each event
+    const events = (response.data.items || []).map(event => {
+      const attendeeCount = event.attendees ? event.attendees.length : 0;
+      const isOrganizer = event.organizer?.self === true;
+      const summary = (event.summary || '').toLowerCase();
+
+      // Classify meeting type
+      let meetingType = 'other';
+      let reschedulable = false;
+
+      if (attendeeCount === 2 && isOrganizer) {
+        // 1:1 meeting (just organizer + 1 attendee)
+        meetingType = '1:1';
+        reschedulable = true;
+      } else if (summary.includes('focus') || summary.includes('block') || summary.includes('no meetings')) {
+        meetingType = 'focus-time';
+        reschedulable = true;
+      } else if (summary.includes('lunch') || summary.includes('break')) {
+        meetingType = 'personal';
+        reschedulable = true;
+      } else if (attendeeCount > 5) {
+        meetingType = 'large-meeting';
+        reschedulable = false;
+      } else if (!isOrganizer) {
+        meetingType = 'invited';
+        reschedulable = false;
+      }
+
+      return {
+        id: event.id,
+        summary: event.summary,
+        start: event.start.dateTime || event.start.date,
+        end: event.end.dateTime || event.end.date,
+        allDay: !event.start.dateTime,
+        attendeeCount,
+        isOrganizer,
+        meetingType,
+        reschedulable,
+        attendees: event.attendees ? event.attendees.map(a => ({
+          email: a.email,
+          displayName: a.displayName,
+          responseStatus: a.responseStatus,
+          self: a.self
+        })) : []
+      };
+    });
+
+    res.json({ events });
+  } catch (e) {
+    console.error('Calendar events-in-range error:', e);
+    if (e.code === 401) {
+      await clearTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Create calendar event
+app.post('/api/calendar/events', express.json(), async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getAuthenticatedClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
+
+  const { summary, description, start, end, attendees, conferenceData } = req.body;
+  if (!summary || !start || !end) {
+    return res.status(400).json({ error: 'summary, start, and end required' });
+  }
+
+  try {
+    const calendarApi = calendar({ version: 'v3', auth: client });
+
+    const eventData = {
+      summary,
+      description,
+      start: { dateTime: start, timeZone: 'Europe/Stockholm' },
+      end: { dateTime: end, timeZone: 'Europe/Stockholm' },
+      attendees: attendees ? attendees.map(email => ({ email })) : []
+    };
+
+    // Add Google Meet if requested
+    if (conferenceData) {
+      eventData.conferenceData = {
+        createRequest: {
+          requestId: `meet-${Date.now()}`,
+          conferenceSolutionKey: { type: 'hangoutsMeet' }
+        }
+      };
+    }
+
+    const response = await calendarApi.events.insert({
+      calendarId: 'primary',
+      requestBody: eventData,
+      conferenceDataVersion: conferenceData ? 1 : 0,
+      sendUpdates: 'all' // Send invitations to attendees
+    });
+
+    res.json({
+      success: true,
+      event: {
+        id: response.data.id,
+        htmlLink: response.data.htmlLink,
+        hangoutLink: response.data.hangoutLink,
+        summary: response.data.summary,
+        start: response.data.start.dateTime,
+        end: response.data.end.dateTime
+      }
+    });
+  } catch (e) {
+    console.error('Calendar create event error:', e);
+    if (e.code === 401) {
+      await clearTokens(username);
+      return res.status(401).json({ error: 'Token expired' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Find available slots for multiple attendees
+app.post('/api/calendar/find-slots', express.json(), async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  if (!username) {
+    return res.status(400).json({ error: 'Username required' });
+  }
+
+  const client = await getAuthenticatedClient(username);
+  if (!client) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
+
+  const { attendees, durationMinutes, timeMin, timeMax, workingHoursOnly = true } = req.body;
+  if (!attendees || !Array.isArray(attendees) || attendees.length === 0) {
+    return res.status(400).json({ error: 'attendees array required' });
+  }
+  if (!durationMinutes || !timeMin || !timeMax) {
+    return res.status(400).json({ error: 'durationMinutes, timeMin, and timeMax required' });
+  }
+
+  try {
+    const calendarApi = calendar({ version: 'v3', auth: client });
+
+    // Include the current user in the attendee list
+    const allAttendees = [`${username}@spotify.com`, ...attendees.filter(e => e !== `${username}@spotify.com`)];
+
+    // Query freebusy for all attendees
+    const freebusyResponse = await calendarApi.freebusy.query({
+      requestBody: {
+        timeMin,
+        timeMax,
+        items: allAttendees.map(email => ({ id: email }))
+      }
+    });
+
+    const calendars = freebusyResponse.data.calendars || {};
+
+    // Merge all busy periods into a single sorted list
+    const allBusyPeriods = [];
+    for (const [email, data] of Object.entries(calendars)) {
+      for (const period of (data.busy || [])) {
+        allBusyPeriods.push({
+          start: new Date(period.start),
+          end: new Date(period.end),
+          email
+        });
+      }
+    }
+    allBusyPeriods.sort((a, b) => a.start - b.start);
+
+    // Find available slots
+    const slots = [];
+    const duration = durationMinutes * 60 * 1000; // Convert to ms
+    let currentTime = new Date(timeMin);
+    const endTime = new Date(timeMax);
+
+    while (currentTime < endTime && slots.length < 10) {
+      // Check if within working hours (9 AM - 6 PM)
+      if (workingHoursOnly) {
+        const hour = currentTime.getHours();
+        if (hour < 9) {
+          currentTime.setHours(9, 0, 0, 0);
+          continue;
+        }
+        if (hour >= 18) {
+          currentTime.setDate(currentTime.getDate() + 1);
+          currentTime.setHours(9, 0, 0, 0);
+          continue;
+        }
+        // Skip weekends
+        const day = currentTime.getDay();
+        if (day === 0) {
+          currentTime.setDate(currentTime.getDate() + 1);
+          currentTime.setHours(9, 0, 0, 0);
+          continue;
+        }
+        if (day === 6) {
+          currentTime.setDate(currentTime.getDate() + 2);
+          currentTime.setHours(9, 0, 0, 0);
+          continue;
+        }
+      }
+
+      const slotEnd = new Date(currentTime.getTime() + duration);
+
+      // Check if this slot overlaps with any busy period
+      let conflict = null;
+      for (const busy of allBusyPeriods) {
+        if (currentTime < busy.end && slotEnd > busy.start) {
+          conflict = busy;
+          break;
+        }
+      }
+
+      if (conflict) {
+        // Move to the end of the conflicting period
+        currentTime = new Date(conflict.end);
+      } else {
+        // Found an available slot
+        slots.push({
+          start: currentTime.toISOString(),
+          end: slotEnd.toISOString()
+        });
+        // Move to next potential slot (30-minute increments)
+        currentTime = new Date(currentTime.getTime() + 30 * 60 * 1000);
+      }
+    }
+
+    res.json({
+      slots,
+      attendees: allAttendees,
+      durationMinutes,
+      searchRange: { timeMin, timeMax }
+    });
+  } catch (e) {
+    console.error('Calendar find-slots error:', e);
     if (e.code === 401) {
       await clearTokens(username);
       return res.status(401).json({ error: 'Token expired' });
