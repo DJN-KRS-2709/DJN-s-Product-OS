@@ -646,7 +646,6 @@ const styles = `
 .settings-page {
   padding: 24px;
   max-width: 1000px;
-  margin: 0 auto;
 }
 
 .settings-header {
