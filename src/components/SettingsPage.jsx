@@ -219,34 +219,43 @@ function IntegrationsTab({ currentUser }) {
         </div>
 
         {/* Slack */}
-        <div className="integration-card">
-          <div className="integration-icon slack">
-            <MessageSquare size={24} />
+        <div className={`integration-card ${integrations.slack.connected ? 'expanded' : ''}`}>
+          <div className="integration-card-header">
+            <div className="integration-icon slack">
+              <MessageSquare size={24} />
+            </div>
+            <div className="integration-info">
+              <h3>Slack</h3>
+              <p>View mentions, DMs, and receive notifications</p>
+              {integrations.slack.connected && integrations.slack.teamName && (
+                <span className="integration-detail">Workspace: {integrations.slack.teamName}</span>
+              )}
+            </div>
+            <div className="integration-status">
+              {integrations.slack.loading || slackConnecting ? (
+                <Loader2 size={16} className="spin" />
+              ) : integrations.slack.connected ? (
+                <>
+                  <span className="status-badge connected"><Check size={12} /> Connected</span>
+                  <button className="btn-link" onClick={disconnectSlack}>Disconnect</button>
+                </>
+              ) : (
+                <button className="btn-primary-sm" onClick={connectSlack}>
+                  <Link2 size={14} />
+                  Connect with Slack
+                </button>
+              )}
+            </div>
           </div>
-          <div className="integration-info">
-            <h3>Slack</h3>
-            <p>Send updates, receive notifications, and manage messages</p>
-            {integrations.slack.connected && integrations.slack.teamName && (
-              <span className="integration-detail">Workspace: {integrations.slack.teamName}</span>
-            )}
-          </div>
-          <div className="integration-status">
-            {integrations.slack.loading || slackConnecting ? (
-              <Loader2 size={16} className="spin" />
-            ) : integrations.slack.connected ? (
-              <>
-                <span className="status-badge connected"><Check size={12} /> Connected</span>
-                <button className="btn-link" onClick={disconnectSlack}>Disconnect</button>
-              </>
-            ) : integrations.slack.oauthAvailable ? (
-              <button className="btn-primary-sm" onClick={connectSlack}>
-                <Link2 size={14} />
-                Connect with Slack
-              </button>
-            ) : (
-              <span className="status-badge not-configured">OAuth Not Configured</span>
-            )}
-          </div>
+          {integrations.slack.connected && (
+            <div className="integration-notice warning">
+              <AlertCircle size={14} />
+              <div>
+                <strong>Send functionality pending approval</strong>
+                <p>Sending messages, replies, and updates is disabled until the Slack app is approved by workspace admins. You can still view your inbox and mentions.</p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Jira */}
@@ -700,12 +709,12 @@ const styles = `
 }
 
 .settings-section {
-  animation: fadeIn 0.2s ease;
+  animation: fadeIn 0.15s ease;
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .settings-section h2 {
@@ -913,6 +922,40 @@ const styles = `
   border-radius: 6px;
   color: var(--accent-green);
   font-size: 13px;
+}
+
+/* Integration notices */
+.integration-notice {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.integration-notice.warning {
+  background: rgba(207, 106, 0, 0.1);
+  border: 1px solid rgba(207, 106, 0, 0.2);
+  color: var(--accent-amber);
+}
+
+.integration-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.integration-notice strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+}
+
+.integration-notice p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .btn-primary-sm {
