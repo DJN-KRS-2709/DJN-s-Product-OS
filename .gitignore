@@ -45,3 +45,4 @@ public/downloads/
 __pycache__/
 *.pyc
 requirements.txt
+.google-oauth-secret
