@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film } from 'lucide-react'
 import * as d3 from 'd3'
 import { encode } from 'modern-gif'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
@@ -728,11 +728,18 @@ render(0);
 
       {/* Sidebar toggle */}
       <button
-        className="animator-sidebar-toggle"
+        className={`animator-sidebar-toggle ${sidebarOpen ? 'open' : ''}`}
         onClick={() => setSidebarOpen(!sidebarOpen)}
-        title={sidebarOpen ? 'Close animator' : 'Open animator'}
+        title={sidebarOpen ? 'Close animator' : 'Open animator panel'}
       >
-        {sidebarOpen ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+        {sidebarOpen ? (
+          <ChevronRight size={16} />
+        ) : (
+          <>
+            <Film size={16} />
+            <span className="toggle-label">Animate</span>
+          </>
+        )}
       </button>
 
       {/* Animator sidebar */}

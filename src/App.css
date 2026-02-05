@@ -4793,19 +4793,34 @@ a.nav-item {
   top: 50%;
   transform: translateY(-50%);
   z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-right: none;
   border-radius: 8px 0 0 8px;
-  padding: 12px 8px;
+  padding: 12px 12px;
   cursor: pointer;
   color: var(--text-secondary);
   transition: all 0.2s ease;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.animator-sidebar-toggle .toggle-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  letter-spacing: 0.5px;
+}
+
+.animator-sidebar-toggle.open {
+  padding: 12px 8px;
 }
 
 .animator-sidebar-toggle:hover {
   background: var(--bg-tertiary);
-  color: var(--text-primary);
+  color: var(--accent-blue);
 }
 
 .excalidraw-animator-sidebar {
