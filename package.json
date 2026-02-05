@@ -62,6 +62,7 @@
     "flubber": "^0.4.2",
     "google-auth-library": "^10.5.0",
     "gray-matter": "^4.0.3",
+    "html2canvas": "^1.4.1",
     "keytar": "^7.9.0",
     "lucide-react": "^0.563.0",
     "modern-gif": "^2.0.4",
