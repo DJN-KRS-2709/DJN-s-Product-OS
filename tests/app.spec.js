@@ -135,7 +135,7 @@ test.describe('PM OS App', () => {
   });
 
   test.describe('API Endpoints', () => {
-    const API_BASE = 'http://localhost:3001';
+    const API_BASE = 'http://localhost:31415';
 
     test('report preview endpoint returns data', async ({ request }) => {
       const response = await request.get(`${API_BASE}/api/report/preview`);

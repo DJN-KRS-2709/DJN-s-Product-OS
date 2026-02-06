@@ -313,7 +313,7 @@ test.describe('Task Interactions', () => {
 });
 
 test.describe('Task API', () => {
-  const API_BASE = 'http://localhost:3001';
+  const API_BASE = 'http://localhost:31415';
 
   test('GET /api/tasks returns task data', async ({ request }) => {
     // API runs on port 3001 - retry a few times in case server is slow to start

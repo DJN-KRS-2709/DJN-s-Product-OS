@@ -81,7 +81,8 @@ function CalendarWidget({ refreshKey, currentUser, demoMode }) {
   }
 
   const handleConnect = () => {
-    window.location.href = `http://localhost:3001/api/auth/google?user=${encodeURIComponent(currentUser)}`
+    // Use relative URL - works in both dev (proxied) and production (same origin)
+    window.location.href = `/api/auth/google?user=${encodeURIComponent(currentUser)}`
   }
 
   const formatTime = (dateTime) => {

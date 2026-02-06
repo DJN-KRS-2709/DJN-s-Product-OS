@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Start development (runs both server and client concurrently)
 npm run dev
 
-# Run server only (Express backend on port 3001)
+# Run server only (Express backend on port 31415)
 npm run server
 
 # Run client only (Vite frontend on port 5847)
@@ -164,7 +164,7 @@ ELECTRON_RUN_AS_NODE=1 WORKSPACE_ROOT=$HOME/workspace \
   "/path/to/app.asar.unpacked/server.js"
 
 # 4. Test health endpoint
-curl http://localhost:3001/api/health
+curl http://localhost:31415/api/health
 
 # 5. Check DMG sizes
 ls -lh landing/*.dmg

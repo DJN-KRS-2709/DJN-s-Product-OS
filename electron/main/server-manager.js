@@ -5,7 +5,7 @@ const os = require('os');
 
 class ServerManager {
   constructor(options = {}) {
-    this.port = options.port || 3001;
+    this.port = options.port || 31415;
     this.serverPath = options.serverPath || this.getServerPath();
     this.workspaceRoot = options.workspaceRoot || path.join(os.homedir(), 'workspace');
     this.serverProcess = null;

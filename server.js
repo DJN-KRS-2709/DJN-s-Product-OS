@@ -27,7 +27,7 @@ const chokidar = require('chokidar');
 const { exec } = require('child_process');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 31415;
 
 // Workspace configuration: use WORKSPACE_ROOT directly, or clone from WORKSPACE_REPO
 const WORKSPACE_REPO = process.env.WORKSPACE_REPO;
@@ -192,7 +192,7 @@ function getTokensPath(username) {
 
 // Frontend URL for redirects and CORS
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5847';
-const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
+const BACKEND_URL = process.env.BACKEND_URL || `http://localhost:${PORT}`;
 
 // Google OAuth2 configuration
 // Client ID is public and can be safely hardcoded

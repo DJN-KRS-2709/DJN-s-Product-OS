@@ -68,7 +68,7 @@ test.describe('Calendar Page', () => {
 });
 
 test.describe('Calendar OAuth API', () => {
-  const API_BASE = 'http://localhost:3001';
+  const API_BASE = 'http://localhost:31415';
 
   test('auth status endpoint returns response', async ({ request }) => {
     const response = await request.get(`${API_BASE}/api/auth/google/status?user=testuser`);

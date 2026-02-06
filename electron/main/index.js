@@ -10,7 +10,7 @@ const { initAutoUpdater, checkForUpdates, installUpdate } = require('./auto-upda
 // Keep a global reference of the window object
 let mainWindow = null;
 let serverManager = null;
-const SERVER_PORT = 3001;
+const SERVER_PORT = 31415;
 
 // Determine if we're in development or production
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;

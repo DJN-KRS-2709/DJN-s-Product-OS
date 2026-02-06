@@ -148,7 +148,8 @@ function CalendarPage({ refreshKey, currentUser }) {
 
     // In Electron, open OAuth in external browser for better UX
     if (window.electronAPI?.isElectron) {
-      window.electronAPI.openExternal(`http://localhost:3001${authUrl}`);
+      // Use window.location.origin to get the correct server URL
+      window.electronAPI.openExternal(`${window.location.origin}${authUrl}`);
       setConnecting(false)
       // Poll for auth completion since callback goes to browser
       pollIntervalRef.current = setInterval(async () => {
