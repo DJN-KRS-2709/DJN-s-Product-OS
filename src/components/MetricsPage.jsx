@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { BarChart3, RefreshCw, AlertCircle, Loader2, Play, Table, TrendingUp, TrendingDown, Target, ChevronDown, ChevronUp, Search, Download, Image } from 'lucide-react'
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 
 function MetricsPage() {
   const [catalog, setCatalog] = useState(null)
@@ -256,12 +256,127 @@ function MetricCard({ metric, preview }) {
     })
   }
 
+  // Color palette for multiple series
+  const CHART_COLORS = [
+    '#1db954', '#e74c3c', '#3498db', '#f39c12', '#9b59b6',
+    '#1abc9c', '#e91e63', '#00bcd4', '#ff5722', '#607d8b'
+  ]
+
+  // Get unique values for the selected dimension
+  const getUniqueGroups = (rows, dimensionCol) => {
+    const groups = new Set()
+    rows.forEach(row => {
+      let val = row[dimensionCol]
+      if (val && typeof val === 'object' && val.value) val = val.value
+      if (val !== null && val !== undefined) groups.add(String(val))
+    })
+    return Array.from(groups).sort()
+  }
+
+  // Pivot data for grouped charts: { period: 'Jan', group1: 10, group2: 20, ... }
+  const pivotDataForChart = (rows, periodCol, metricCol, dimensionCol) => {
+    const pivoted = {}
+    rows.forEach(row => {
+      let period = row[periodCol]
+      if (period && typeof period === 'object' && period.value) period = period.value
+
+      let group = row[dimensionCol]
+      if (group && typeof group === 'object' && group.value) group = group.value
+      group = String(group ?? 'Unknown')
+
+      const value = row[metricCol]
+
+      if (!pivoted[period]) {
+        pivoted[period] = { [periodCol]: period }
+      }
+      pivoted[period][group] = typeof value === 'number' ? value : (parseFloat(value) || 0)
+    })
+    return Object.values(pivoted).sort((a, b) => String(a[periodCol]).localeCompare(String(b[periodCol])))
+  }
+
+  // Pivot data for table: periods as rows, groups as columns
+  const pivotDataForTable = (rows, periodCol, metricCol, dimensionCol) => {
+    const groups = getUniqueGroups(rows, dimensionCol)
+    const pivotedData = pivotDataForChart(rows, periodCol, metricCol, dimensionCol)
+    return { groups, pivotedData }
+  }
+
   const renderChart = () => {
     if (!results || !results.rows?.length) return null
 
-    const chartData = normalizeChartData(results.rows)
     const metricCol = metric.name
     const periodCol = 'period'
+    const hasGrouping = !!selectedDimension
+
+    // For grouped data, pivot the rows
+    if (hasGrouping) {
+      const normalizedRows = normalizeChartData(results.rows)
+      const groups = getUniqueGroups(normalizedRows, selectedDimension)
+      const chartData = pivotDataForChart(normalizedRows, periodCol, metricCol, selectedDimension)
+
+      if (viewMode === 'bar') {
+        // Stacked bar chart
+        return (
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#333" />
+              <XAxis
+                dataKey={periodCol}
+                tick={{ fill: '#999', fontSize: 11 }}
+                tickFormatter={formatPeriod}
+              />
+              <YAxis tick={{ fill: '#999', fontSize: 11 }} />
+              <Tooltip
+                contentStyle={{ background: '#1a1a1a', border: '1px solid #333' }}
+                labelFormatter={formatPeriod}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              {groups.map((group, i) => (
+                <Bar
+                  key={group}
+                  dataKey={group}
+                  stackId="stack"
+                  fill={CHART_COLORS[i % CHART_COLORS.length]}
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        )
+      }
+
+      // Multi-line chart
+      return (
+        <ResponsiveContainer width="100%" height={300}>
+          <LineChart data={chartData}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#333" />
+            <XAxis
+              dataKey={periodCol}
+              tick={{ fill: '#999', fontSize: 11 }}
+              tickFormatter={formatPeriod}
+            />
+            <YAxis tick={{ fill: '#999', fontSize: 11 }} />
+            <Tooltip
+              contentStyle={{ background: '#1a1a1a', border: '1px solid #333' }}
+              labelFormatter={formatPeriod}
+            />
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+            {groups.map((group, i) => (
+              <Line
+                key={group}
+                type="monotone"
+                dataKey={group}
+                stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                strokeWidth={2}
+                dot={false}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      )
+    }
+
+    // Non-grouped: single line/bar
+    const chartData = normalizeChartData(results.rows)
 
     if (viewMode === 'bar') {
       return (
@@ -313,6 +428,44 @@ function MetricCard({ metric, preview }) {
   const renderTable = () => {
     if (!results || !results.rows?.length) return null
 
+    const metricCol = metric.name
+    const periodCol = 'period'
+    const hasGrouping = !!selectedDimension
+
+    // Pivot table when grouped
+    if (hasGrouping) {
+      const normalizedRows = normalizeChartData(results.rows)
+      const { groups, pivotedData } = pivotDataForTable(normalizedRows, periodCol, metricCol, selectedDimension)
+
+      return (
+        <div className="results-table-container">
+          <table className="results-table pivot-table">
+            <thead>
+              <tr>
+                <th>{periodCol}</th>
+                {groups.map(group => (
+                  <th key={group} className="pivot-header">{group}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {pivotedData.slice(0, 50).map((row, i) => (
+                <tr key={i}>
+                  <td className="pivot-row-header">{formatPeriod(row[periodCol])}</td>
+                  {groups.map(group => (
+                    <td key={group} className="pivot-value">
+                      {row[group] !== undefined ? formatValue(row[group]) : '-'}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+
+    // Standard table when no grouping
     return (
       <div className="results-table-container">
         <table className="results-table">
@@ -979,6 +1132,24 @@ const styles = `
 
 .results-table td {
   color: var(--text-secondary, #666);
+}
+
+.pivot-table .pivot-header {
+  text-align: right;
+  min-width: 80px;
+}
+
+.pivot-table .pivot-row-header {
+  font-weight: 500;
+  color: var(--text-primary, #1a1a1a);
+  background: var(--bg-secondary, #f5f5f5);
+  position: sticky;
+  left: 0;
+}
+
+.pivot-table .pivot-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .spin {
