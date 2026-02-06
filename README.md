@@ -163,6 +163,8 @@ PM OS encodes a complete PM operating system:
 
 ## Get Started
 
+**[Download PM OS →](https://snow.spotify.net/s/pm-os)**
+
 ### Install (1 minute)
 
 **You'll need:** A Mac and [Claude Code](https://claude.ai/code) installed.
@@ -174,8 +176,6 @@ curl -fsSL https://raw.githubusercontent.com/jamals/pm-os/master/install.sh | ba
 ```
 
 That's it. The app installs to your Applications folder and opens automatically.
-
-**Or download directly:** [PM OS for Mac →](http://pm-os.spotify.net/downloads/PM%20OS-1.0.0-arm64.dmg)
 
 ### First run
 
