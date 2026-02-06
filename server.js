@@ -935,6 +935,107 @@ app.get('/api/health/integrations', async (req, res) => {
   });
 });
 
+// Integrations status - single endpoint returning real status of all connections
+app.get('/api/integrations/status', async (req, res) => {
+  const username = req.query.user || req.headers['x-pm-user'];
+  const integrations = [];
+
+  // Helper: check a single integration with 5s timeout
+  const TIMEOUT = 5000;
+
+  async function checkIntegration(meta, checkFn) {
+    try {
+      const result = await withTimeout(checkFn(), TIMEOUT);
+      if (!result || !result.status) {
+        integrations.push({ ...meta, status: 'error', error: 'Connection timed out' });
+      } else {
+        integrations.push({ ...meta, ...result });
+      }
+    } catch (e) {
+      integrations.push({ ...meta, status: 'error', error: e.message === 'Timeout' ? 'Connection timed out' : e.message });
+    }
+  }
+
+  // 1. Google Calendar (OAuth - user authorizes read access)
+  await checkIntegration(
+    { id: 'google-calendar', name: 'Google Calendar', type: 'OAuth', description: 'View your weekly meetings, join video calls, and use AI to prepare talking points and agendas ahead of time', endpoint: 'calendar.google.com', isAutoConfigured: false },
+    async () => {
+      const client = username ? await getAuthenticatedClient(username) : null;
+      return { status: client ? 'connected' : 'disconnected' };
+    }
+  );
+
+  // 2. Slack (OAuth per-user or shared API token)
+  await checkIntegration(
+    { id: 'slack', name: 'Slack', description: 'Send bet updates, reply to DMs and mentions with AI-drafted responses, and post thought leadership to channels', endpoint: 'slack.com/api', isAutoConfigured: false },
+    async () => {
+      const currentMode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
+      const tokenAvailable = !!slackUserToken;
+      const oauthAvailable = !!(slackClientId && slackClientSecret);
+      let authenticated = false;
+      if (currentMode === 'token' && slackUserToken) {
+        authenticated = true;
+      } else if (username) {
+        const tokens = await loadSlackTokens(username);
+        authenticated = !!tokens?.access_token;
+      }
+      return { status: authenticated ? 'connected' : 'disconnected', type: tokenAvailable ? 'API' : 'OAuth' };
+    }
+  );
+
+  // 3. Jira (API - per-user API token)
+  await checkIntegration(
+    { id: 'jira', name: 'Jira', type: 'API', description: 'Post progress updates to epics and tickets, with AI-generated summaries of bet status and milestones', endpoint: 'spotify.atlassian.net', isAutoConfigured: false },
+    async () => {
+      const token = username ? await loadJiraToken(username) : null;
+      return { status: token ? 'connected' : 'disconnected' };
+    }
+  );
+
+  // 4. Groove / Work Graph (API - service account GraphQL)
+  await checkIntegration(
+    { id: 'groove', name: 'Groove', type: 'API', description: 'Create and track initiatives, definitions of done, and epics that auto-sync to Jira for delivery', endpoint: 'work-graph-internal.spotify.net', isAutoConfigured: true },
+    async () => {
+      await getGrooveClient();
+      await queryGroove('{ __typename }');
+      return { status: 'connected' };
+    }
+  );
+
+  // 5. BigQuery (API - GCP service account)
+  await checkIntegration(
+    { id: 'bigquery', name: 'BigQuery', type: 'API', description: 'Execute product analytics queries server-side with read-only access to approved datasets and views', endpoint: 'bigquery.googleapis.com', isAutoConfigured: true },
+    async () => {
+      const bigquery = new BigQuery({ projectId: GCP_PROJECT });
+      await bigquery.getDatasets({ maxResults: 1 });
+      return { status: 'connected' };
+    }
+  );
+
+  // 6. GCP Secret Manager (API - stores all secrets and credentials)
+  await checkIntegration(
+    { id: 'secret-manager', name: 'GCP Secret Manager', type: 'API', description: 'Securely stores and loads OAuth tokens, API keys, and service credentials used by all other integrations', endpoint: 'secretmanager.googleapis.com', isAutoConfigured: true },
+    async () => {
+      const client = getSecretManagerClient();
+      if (!client) throw new Error('Secret Manager client not available');
+      return { status: 'connected' };
+    }
+  );
+
+  // 7. Netsuite Gateway (API - gRPC via service account)
+  await checkIntegration(
+    { id: 'netsuite', name: 'Netsuite Gateway', type: 'API', description: 'Fetch financial export data from Netsuite for metrics dashboards and reconciliation tracking', endpoint: 'netsuite-gateway-core.spotify.net', isAutoConfigured: true },
+    async () => {
+      // Check if gcloud auth is available for service account impersonation
+      const { execSync } = require('child_process');
+      execSync('gcloud auth print-identity-token --impersonate-service-account=test-netsuite-gateway@netsuite-gateway-prod.iam.gserviceaccount.com --audiences=http://netsuite-gateway-core 2>/dev/null', { timeout: 4000, stdio: 'pipe' });
+      return { status: 'connected' };
+    }
+  );
+
+  res.json({ integrations });
+});
+
 // Version check endpoint - reads pm-os-version.json from workspace
 app.get('/api/version-check', async (req, res) => {
   try {
