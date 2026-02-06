@@ -108,7 +108,7 @@ function MetricsPage() {
         <p className="metrics-subtitle">
           {allMetrics.length} metrics from{' '}
           <a
-            href="https://ghe.spotify.net/jamals/pm-os-dbt"
+            href="https://ghe.spotify.net/pm-os/metrics"
             target="_blank"
             rel="noopener noreferrer"
             className="metrics-link"
