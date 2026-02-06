@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Product management, reimagined for AI.
+  <a href="https://snow.spotify.net/s/pm-os"><strong>Download for Mac</strong></a>
 </p>
 
 ---
