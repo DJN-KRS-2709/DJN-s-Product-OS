@@ -1,4 +1,4 @@
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const path = require('path');
 const http = require('http');
 const os = require('os');
@@ -52,16 +52,72 @@ class ServerManager {
     });
   }
 
+  // Kill any process using the specified port
+  killProcessOnPort(port) {
+    try {
+      // Get PIDs using the port (macOS/Linux)
+      const result = execSync(`lsof -ti :${port}`, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+      const pids = result.trim().split('\n').filter(Boolean);
+
+      if (pids.length > 0) {
+        console.log(`Found ${pids.length} process(es) on port ${port}: ${pids.join(', ')}`);
+
+        for (const pid of pids) {
+          try {
+            // First try SIGTERM
+            process.kill(parseInt(pid), 'SIGTERM');
+            console.log(`Sent SIGTERM to PID ${pid}`);
+          } catch (killErr) {
+            if (killErr.code !== 'ESRCH') {
+              console.error(`Failed to kill PID ${pid}:`, killErr.message);
+            }
+          }
+        }
+
+        // Wait briefly then force kill any remaining
+        setTimeout(() => {
+          for (const pid of pids) {
+            try {
+              process.kill(parseInt(pid), 'SIGKILL');
+              console.log(`Sent SIGKILL to PID ${pid}`);
+            } catch {
+              // Process already gone, ignore
+            }
+          }
+        }, 1000);
+
+        return true;
+      }
+    } catch (err) {
+      // lsof returns exit code 1 if no processes found
+      if (err.status !== 1) {
+        console.log(`No process found on port ${port}`);
+      }
+    }
+    return false;
+  }
+
   async start() {
     if (this.serverProcess) {
       console.log('Server already running');
       return;
     }
 
-    // Check if port is already in use
+    // Check if port is already in use and kill any existing process
     const portInUse = await this.isPortInUse(this.port);
     if (portInUse) {
-      throw new Error(`Port ${this.port} is already in use. Please stop any running dev server first.`);
+      console.log(`Port ${this.port} is in use, attempting to kill existing process...`);
+      this.killProcessOnPort(this.port);
+
+      // Wait for port to be freed
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      // Check again
+      const stillInUse = await this.isPortInUse(this.port);
+      if (stillInUse) {
+        throw new Error(`Port ${this.port} is still in use after attempting to kill the process. Please stop any running dev server manually.`);
+      }
+      console.log(`Port ${this.port} is now available`);
     }
 
     this.startTime = Date.now();
@@ -234,21 +290,34 @@ class ServerManager {
 
     if (this.serverProcess) {
       console.log('Stopping server...');
+      const proc = this.serverProcess;
+      const pid = proc.pid;
 
       // Give server time to cleanup
-      this.serverProcess.kill('SIGTERM');
+      try {
+        proc.kill('SIGTERM');
+      } catch (err) {
+        console.log('SIGTERM failed:', err.message);
+      }
 
       // Force kill after timeout
       setTimeout(() => {
-        if (this.serverProcess) {
+        try {
+          // Check if process still exists
+          process.kill(pid, 0);
           console.log('Force killing server...');
-          this.serverProcess.kill('SIGKILL');
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // Process already gone, good
         }
-      }, 5000);
+      }, 3000);
 
       this.serverProcess = null;
       this.isReady = false;
     }
+
+    // Also kill any orphaned process on our port as a safety measure
+    this.killProcessOnPort(this.port);
   }
 
   restart() {

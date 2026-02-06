@@ -136,6 +136,13 @@ app.on('before-quit', () => {
   }
 });
 
+app.on('will-quit', () => {
+  // Extra cleanup in case before-quit didn't finish
+  if (serverManager) {
+    serverManager.stop();
+  }
+});
+
 // IPC handlers
 ipcMain.handle('get-app-info', () => {
   return {
