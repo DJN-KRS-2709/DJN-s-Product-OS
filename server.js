@@ -3696,39 +3696,51 @@ app.get('/api/auth/slack/callback', async (req, res) => {
 });
 
 app.get('/api/auth/slack/status', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  try {
+    const username = req.query.user || req.headers['x-pm-user'];
 
-  // Force retry loading secrets if any are missing
-  if (!slackUserToken || !slackClientId || !slackClientSecret) {
-    await loadSlackSecrets(true);
+    // Force retry loading secrets if any are missing
+    if (!slackUserToken || !slackClientId || !slackClientSecret) {
+      await loadSlackSecrets(true);
+    }
+
+    const currentMode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
+
+    // Check what modes are available
+    const tokenAvailable = !!slackUserToken;
+    const oauthAvailable = !!(slackClientId && slackClientSecret);
+
+    // Check if authenticated based on current mode
+    let authenticated = false;
+    let teamName = null;
+
+    if (currentMode === 'token' && slackUserToken) {
+      authenticated = true;
+      teamName = 'Shared token';
+    } else if (username) {
+      const tokens = await loadSlackTokens(username);
+      authenticated = !!tokens?.access_token;
+      teamName = tokens?.team_name || null;
+    }
+
+    res.json({
+      authenticated,
+      teamName,
+      mode: currentMode,
+      tokenAvailable,
+      oauthAvailable
+    });
+  } catch (error) {
+    console.error('Slack status check error:', error);
+    res.json({
+      authenticated: false,
+      teamName: null,
+      mode: 'oauth',
+      tokenAvailable: false,
+      oauthAvailable: false,
+      error: error.message
+    });
   }
-
-  const currentMode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
-
-  // Check what modes are available
-  const tokenAvailable = !!slackUserToken;
-  const oauthAvailable = !!(slackClientId && slackClientSecret);
-
-  // Check if authenticated based on current mode
-  let authenticated = false;
-  let teamName = null;
-
-  if (currentMode === 'token' && slackUserToken) {
-    authenticated = true;
-    teamName = 'Shared token';
-  } else if (username) {
-    const tokens = await loadSlackTokens(username);
-    authenticated = !!tokens?.access_token;
-    teamName = tokens?.team_name || null;
-  }
-
-  res.json({
-    authenticated,
-    teamName,
-    mode: currentMode,
-    tokenAvailable,
-    oauthAvailable
-  });
 });
 
 // Switch Slack auth mode
