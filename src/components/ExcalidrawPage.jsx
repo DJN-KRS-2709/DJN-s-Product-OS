@@ -713,7 +713,7 @@ render(0);
     }
   }, [phases, phaseDuration, isExporting, buildSVGFrame])
 
-  const excalidrawUrl = 'https://backstage.spotify.net/excalidraw/d/1'
+  const excalidrawUrl = `https://excalidraw.com${theme === 'dark' ? '#theme=dark' : ''}`
 
   return (
     <div className="excalidraw-page">
