@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.1.2 (2026-02-09)
+
+### ✨ Features
+
+- **undo:** add undo functionality for AI text refinements (6c56f96)
+- **diagrams:** embed Backstage Excalidraw instead of excalidraw.com (3e19c68)
+
+### 🐛 Bug Fixes
+
+- **ui:** terminal panel layout and add landing site link to update banner (87318c9)
+- **slack:** add error handling to auth status endpoint (7728af7)
+
+### 🔨 Chores
+
+- bump version to 1.1.2 (18ae6ba)
+
+## v1.1.2 (2026-02-09)
+
+### ✨ Features
+
+- **undo:** add undo functionality for AI text refinements (6c56f96)
+- **diagrams:** embed Backstage Excalidraw instead of excalidraw.com (3e19c68)
+
+### 🐛 Bug Fixes
+
+- **slack:** add error handling to auth status endpoint (7728af7)
+
+### 🔨 Chores
+
+- bump version to 1.1.2 (18ae6ba)
+
 ## v1.1.0 (2026-02-05)
 
 ### ✨ Features
