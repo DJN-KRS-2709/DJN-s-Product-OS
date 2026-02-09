@@ -202,26 +202,6 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           <PenTool />
           Diagrams
         </div>
-        <a
-          className="nav-item external-link"
-          href="https://fine-ops.spotify.net/synka"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Search />
-          Synka
-          <ExternalLink size={12} className="external-icon" />
-        </a>
-        <a
-          className="nav-item external-link"
-          href="https://workbench.spotify.net/my-workbench"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Terminal />
-          Workbench
-          <ExternalLink size={12} className="external-icon" />
-        </a>
         <div
           className={`nav-item ${terminalOpen ? 'active' : ''}`}
           onClick={onToggleTerminal}
