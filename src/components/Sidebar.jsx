@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Target, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, Plug } from 'lucide-react'
+import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Target, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
 
@@ -230,14 +230,6 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         >
           <Terminal />
           Terminal
-        </div>
-        <div
-          className={`nav-item ${currentView === 'integrations' ? 'active' : ''}`}
-          onClick={() => onNavigate('/integrations')}
-          data-tour="integrations"
-        >
-          <Plug />
-          Integrations
         </div>
       </nav>
 

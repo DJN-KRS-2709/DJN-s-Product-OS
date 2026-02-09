@@ -20,7 +20,7 @@ const MetricsPage = lazy(() => import('./components/MetricsPage'))
 const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
-const IntegrationsPage = lazy(() => import('./components/IntegrationsPage'))
+
 
 // Loading fallback component
 function PageLoader() {
@@ -208,7 +208,7 @@ function App() {
               <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
               <Route path="/domain/:domain/*" element={<FolderBrowser refreshKey={refreshKey} />} />
               <Route path="/document" element={<DocumentViewer refreshKey={refreshKey} />} />
-              <Route path="/integrations" element={<IntegrationsPage currentUser={currentUser} />} />
+
             </Routes>
           </Suspense>
         </ErrorBoundary>

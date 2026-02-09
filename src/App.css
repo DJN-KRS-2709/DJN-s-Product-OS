@@ -6393,18 +6393,8 @@ button.goal-card-count {
 }
 
 /* ============================================
-   Integrations Page - Matrix Layout
+   Integrations - Card Grid
    ============================================ */
-
-.integrations-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 80px;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
 
 .integrations-summary {
   display: flex;
@@ -6557,49 +6547,6 @@ button.goal-card-count {
   min-height: 0;
 }
 
-/* Endpoint */
-.integration-endpoint {
-  margin-top: auto;
-}
-
-.endpoint-value {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--bg-tertiary);
-  border-radius: 4px;
-  padding: 5px 8px;
-}
-
-.endpoint-value code {
-  flex: 1;
-  font-size: 10px;
-  color: var(--text-muted);
-  font-family: 'SF Mono', 'Monaco', 'Inconsolata', monospace;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.endpoint-copy {
-  background: none;
-  border: none;
-  padding: 2px;
-  cursor: pointer;
-  color: var(--text-muted);
-  border-radius: 3px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s;
-  flex-shrink: 0;
-}
-
-.endpoint-copy:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-}
-
 /* Card Footer - consistent layout */
 .integration-card-footer {
   display: flex;
@@ -6694,17 +6641,7 @@ button.goal-card-count {
 
 /* Responsive - 1 column on small screens */
 @media (max-width: 600px) {
-  .integrations-page {
-    padding: 12px;
-  }
-  
   .integrations-grid {
     grid-template-columns: 1fr;
-  }
-  
-  .integrations-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
   }
 }
