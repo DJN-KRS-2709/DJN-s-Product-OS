@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Settings, Link2, Palette, BarChart3, Check, X, Loader2, RefreshCw, Calendar, MessageSquare, ExternalLink, Sun, Moon, Bell, BellOff, Eye, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, Key } from 'lucide-react'
+import { Settings, Link2, Palette, BarChart3, Check, Loader2, RefreshCw, ExternalLink, Sun, Moon, Bell, BellOff, Eye, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, CircleDot } from 'lucide-react'
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 
 function SettingsPage({ currentUser }) {
@@ -50,12 +50,21 @@ function SettingsPage({ currentUser }) {
   )
 }
 
+// Static integration metadata — cards render immediately, status populates async
+const INTEGRATION_DEFS = [
+  { id: 'google-calendar', name: 'Google Calendar', type: 'OAuth', description: 'Sync your calendar to view meetings and schedule bookings', isAutoConfigured: false },
+  { id: 'slack', name: 'Slack', type: 'OAuth', description: 'View mentions, DMs, and receive notifications', isAutoConfigured: false },
+  { id: 'jira', name: 'Jira', type: 'API', description: 'Link bets to Jira epics and sync task progress', isAutoConfigured: false },
+  { id: 'groove', name: 'Groove', type: 'API', description: 'Create and track initiatives, DoDs, and epics that auto-sync to Jira', isAutoConfigured: true },
+  { id: 'bigquery', name: 'BigQuery', type: 'API', description: 'Execute product analytics queries with read-only access to approved datasets', isAutoConfigured: true },
+  { id: 'secret-manager', name: 'GCP Secret Manager', type: 'API', description: 'Securely stores OAuth tokens, API keys, and service credentials', isAutoConfigured: true },
+  { id: 'netsuite', name: 'Netsuite Gateway', type: 'API', description: 'Fetch financial export data for metrics and reconciliation', isAutoConfigured: true },
+]
+
 function IntegrationsTab({ currentUser }) {
-  const [integrations, setIntegrations] = useState({
-    googleCalendar: { configured: false, connected: false, loading: true },
-    slack: { configured: false, connected: false, oauthAvailable: false, loading: true },
-    jira: { configured: false, loading: true, email: null }
-  })
+  // Status map keyed by integration id, null = still loading
+  const [statusMap, setStatusMap] = useState({})
+  const [refreshing, setRefreshing] = useState(false)
 
   // Jira configuration form
   const [showJiraForm, setShowJiraForm] = useState(false)
@@ -64,88 +73,54 @@ function IntegrationsTab({ currentUser }) {
   const [jiraError, setJiraError] = useState(null)
   const [jiraSuccess, setJiraSuccess] = useState(null)
 
-  // Slack state
-  const [slackConnecting, setSlackConnecting] = useState(false)
-
-  useEffect(() => {
-    if (currentUser) {
-      checkIntegrations()
-    }
-  }, [currentUser])
-
-  const checkIntegrations = async () => {
+  const loadStatuses = async () => {
+    if (!currentUser) return
     try {
-      const [healthRes, googleAuthRes, slackAuthRes, jiraAuthRes] = await Promise.all([
-        fetch(`/api/health/integrations?user=${encodeURIComponent(currentUser)}`),
-        fetch(`/api/auth/google/status?user=${encodeURIComponent(currentUser)}`),
-        fetch(`/api/auth/slack/status?user=${encodeURIComponent(currentUser)}`),
-        fetch(`/api/jira/status?user=${encodeURIComponent(currentUser)}`)
-      ])
-
-      const healthData = await healthRes.json()
-      const googleAuthData = await googleAuthRes.json()
-      const slackAuthData = await slackAuthRes.json()
-      const jiraAuthData = await jiraAuthRes.json()
-
-      setIntegrations({
-        googleCalendar: {
-          configured: healthData.integrations?.googleCalendar?.configured ?? false,
-          connected: googleAuthData.authenticated ?? false,
-          loading: false
-        },
-        slack: {
-          configured: slackAuthData.oauthAvailable ?? false,
-          connected: slackAuthData.authenticated ?? false,
-          oauthAvailable: slackAuthData.oauthAvailable ?? false,
-          teamName: slackAuthData.teamName ?? null,
-          loading: false
-        },
-        jira: {
-          configured: jiraAuthData.authenticated ?? false,
-          email: jiraAuthData.email ?? null,
-          loading: false
-        }
-      })
+      const res = await fetch(`/api/integrations/status?user=${encodeURIComponent(currentUser)}`)
+      const data = await res.json()
+      const map = {}
+      for (const i of (data.integrations || [])) {
+        map[i.id] = i
+      }
+      setStatusMap(map)
     } catch (e) {
-      console.error('Failed to check integrations:', e)
-      setIntegrations(prev => ({
-        googleCalendar: { ...prev.googleCalendar, loading: false },
-        slack: { ...prev.slack, loading: false },
-        jira: { ...prev.jira, loading: false }
-      }))
+      console.error('Failed to load integrations:', e)
     }
   }
 
-  const connectGoogle = () => {
-    window.location.href = `/api/auth/google?user=${encodeURIComponent(currentUser)}&redirect=${encodeURIComponent('/settings')}`
+  const refreshIntegrations = async () => {
+    setRefreshing(true)
+    await loadStatuses()
+    setRefreshing(false)
   }
 
-  const disconnectGoogle = async () => {
-    try {
-      await fetch(`/api/auth/google/logout?user=${encodeURIComponent(currentUser)}`, { method: 'POST' })
-      setIntegrations(prev => ({
-        ...prev,
-        googleCalendar: { ...prev.googleCalendar, connected: false }
-      }))
-    } catch (e) {
-      console.error('Failed to disconnect Google:', e)
+  useEffect(() => { loadStatuses() }, [currentUser])
+
+  const startOAuthFlow = (path) => {
+    const authUrl = `${path}?user=${encodeURIComponent(currentUser)}&redirect=${encodeURIComponent('/settings')}`
+    if (window.electronAPI?.isElectron) {
+      window.electronAPI.openExternal(`http://localhost:31415${authUrl}`)
+    } else {
+      window.location.href = authUrl
     }
   }
 
-  const connectSlack = () => {
-    setSlackConnecting(true)
-    window.location.href = `/api/auth/slack?user=${encodeURIComponent(currentUser)}&redirect=${encodeURIComponent('/settings')}`
+  const handleConnect = (integration) => {
+    if (integration.id === 'google-calendar') startOAuthFlow('/api/auth/google')
+    else if (integration.id === 'slack') startOAuthFlow('/api/auth/slack')
+    else if (integration.id === 'jira') setShowJiraForm(true)
   }
 
-  const disconnectSlack = async () => {
-    try {
-      await fetch(`/api/auth/slack/logout?user=${encodeURIComponent(currentUser)}`, { method: 'POST' })
-      setIntegrations(prev => ({
-        ...prev,
-        slack: { ...prev.slack, connected: false, teamName: null }
-      }))
-    } catch (e) {
-      console.error('Failed to disconnect Slack:', e)
+  const handleDisconnect = async (integration) => {
+    const endpoints = {
+      'google-calendar': '/api/auth/google/logout',
+      'slack': '/api/auth/slack/logout',
+      'jira': '/api/jira/logout'
+    }
+    const endpoint = endpoints[integration.id]
+    if (endpoint) {
+      await fetch(`${endpoint}?user=${encodeURIComponent(currentUser)}`, { method: 'POST' })
+      await refreshIntegrations()
     }
   }
 
@@ -173,10 +148,7 @@ function IntegrationsTab({ currentUser }) {
       setJiraSuccess(`Connected as ${data.displayName || data.emailAddress}`)
       setJiraToken('')
       setShowJiraForm(false)
-      setIntegrations(prev => ({
-        ...prev,
-        jira: { configured: true, email: data.emailAddress, loading: false }
-      }))
+      await refreshIntegrations()
     } catch (e) {
       setJiraError(e.message)
     } finally {
@@ -184,150 +156,170 @@ function IntegrationsTab({ currentUser }) {
     }
   }
 
+  const hasStatuses = Object.keys(statusMap).length > 0
+  const connectedCount = INTEGRATION_DEFS.filter(d => statusMap[d.id]?.status === 'connected').length
+  const canConnect = new Set(['google-calendar', 'slack', 'jira'])
+  const canDisconnect = new Set(['google-calendar', 'slack', 'jira'])
+
   return (
     <div className="settings-section">
-      <h2>Connected Services</h2>
-      <p className="settings-section-desc">
-        Connect external services to enable calendar sync, Slack messaging, and Jira integration.
-      </p>
-
-      <div className="integration-cards">
-        {/* Google Calendar */}
-        <div className="integration-card">
-          <div className="integration-icon google">
-            <Calendar size={24} />
-          </div>
-          <div className="integration-info">
-            <h3>Google Calendar</h3>
-            <p>Sync your calendar to view meetings and schedule bookings</p>
-          </div>
-          <div className="integration-status">
-            {integrations.googleCalendar.loading ? (
-              <Loader2 size={16} className="spin" />
-            ) : integrations.googleCalendar.connected ? (
-              <>
-                <span className="status-badge connected"><Check size={12} /> Connected</span>
-                <button className="btn-link" onClick={disconnectGoogle}>Disconnect</button>
-              </>
-            ) : (
-              <button className="btn-primary-sm" onClick={connectGoogle}>
-                <Link2 size={14} />
-                Connect
-              </button>
-            )}
-          </div>
+      <div className="settings-integrations-header">
+        <div>
+          <h2>Connected Services</h2>
+          <p className="settings-section-desc">
+            Manage integrations with external services and APIs.
+          </p>
         </div>
-
-        {/* Slack */}
-        <div className={`integration-card ${integrations.slack.connected ? 'expanded' : ''}`}>
-          <div className="integration-card-header">
-            <div className="integration-icon slack">
-              <MessageSquare size={24} />
-            </div>
-            <div className="integration-info">
-              <h3>Slack</h3>
-              <p>View mentions, DMs, and receive notifications</p>
-              {integrations.slack.connected && integrations.slack.teamName && (
-                <span className="integration-detail">Workspace: {integrations.slack.teamName}</span>
-              )}
-            </div>
-            <div className="integration-status">
-              {integrations.slack.loading || slackConnecting ? (
-                <Loader2 size={16} className="spin" />
-              ) : integrations.slack.connected ? (
-                <>
-                  <span className="status-badge connected"><Check size={12} /> Connected</span>
-                  <button className="btn-link" onClick={disconnectSlack}>Disconnect</button>
-                </>
-              ) : (
-                <button className="btn-primary-sm" onClick={connectSlack}>
-                  <Link2 size={14} />
-                  Connect with Slack
-                </button>
-              )}
-            </div>
-          </div>
-          {integrations.slack.connected && (
-            <div className="integration-notice warning">
-              <AlertCircle size={14} />
-              <div>
-                <strong>Send functionality pending approval</strong>
-                <p>Sending messages, replies, and updates is disabled until the Slack app is approved by workspace admins. You can still view your inbox and mentions.</p>
-              </div>
+        <div className="settings-integrations-actions">
+          {hasStatuses && (
+            <div className="integrations-summary">
+              <span className="summary-count">{connectedCount}/{INTEGRATION_DEFS.length}</span>
+              <span className="summary-label">connected</span>
             </div>
           )}
+          <button className="btn-icon" onClick={refreshIntegrations} disabled={refreshing}>
+            <RefreshCw size={16} className={refreshing ? 'spin' : ''} />
+          </button>
         </div>
+      </div>
 
-        {/* Jira */}
-        <div className={`integration-card ${showJiraForm ? 'expanded' : ''}`}>
-          <div className="integration-card-header">
-            <div className="integration-icon jira">
-              <ExternalLink size={24} />
-            </div>
-            <div className="integration-info">
-              <h3>Jira</h3>
-              <p>Link bets to Jira epics and sync task progress</p>
-              {integrations.jira.configured && integrations.jira.email && (
-                <span className="integration-detail">{integrations.jira.email}</span>
+      <div className="integrations-grid">
+        {INTEGRATION_DEFS.map((def) => {
+          const status = statusMap[def.id]
+          const isLoading = !status
+          const isConnected = status?.status === 'connected'
+          const isError = status?.status === 'error'
+
+          return (
+            <div key={def.id} className={`integration-card ${isLoading ? 'loading' : status.status}`}>
+              {/* Status pill — skeleton while loading */}
+              {isLoading ? (
+                <div className="integration-status-pill skeleton">
+                  <div className="skeleton-text" style={{ width: 80 }} />
+                </div>
+              ) : (
+                <div className={`integration-status-pill ${isConnected ? 'connected' : isError ? 'error' : 'disconnected'}`}>
+                  {isConnected ? <Check size={12} /> : isError ? <AlertCircle size={12} /> : <CircleDot size={12} />}
+                  <span>{isError && status.error
+                    ? `Error: ${status.error.substring(0, 50)}`
+                    : isConnected ? 'Connected' : isError ? 'Connection failed' : 'Link account required'
+                  }</span>
+                </div>
               )}
-            </div>
-            <div className="integration-status">
-              {integrations.jira.loading ? (
-                <Loader2 size={16} className="spin" />
-              ) : integrations.jira.configured ? (
-                <>
-                  <span className="status-badge connected"><Check size={12} /> Connected</span>
-                  <button className="btn-link" onClick={() => setShowJiraForm(!showJiraForm)}>
-                    {showJiraForm ? 'Cancel' : 'Update'}
+
+              {/* Name + type — always visible */}
+              <div className="integration-card-top">
+                <div className="integration-name-row">
+                  <h3>{def.name}</h3>
+                  <span className={`integration-tag ${def.type.toLowerCase()}`}>{def.type}</span>
+                </div>
+                <p className="integration-description">{def.description}</p>
+              </div>
+
+              {/* Spacer */}
+              <div className="integration-card-middle" />
+
+              {/* Footer CTA — skeleton while loading */}
+              <div className="integration-card-footer">
+                {isLoading ? (
+                  <div className="skeleton-text" style={{ width: 90, height: 28 }} />
+                ) : def.isAutoConfigured && isConnected ? (
+                  <span className="integration-cta auto-connected">
+                    <Check size={12} />
+                    Auto Connected
+                  </span>
+                ) : def.isAutoConfigured && isError ? (
+                  <span className="integration-cta env-issue">
+                    <AlertCircle size={12} />
+                    Requires VPN or internal network
+                  </span>
+                ) : isConnected && def.id === 'jira' ? (
+                  <div className="integration-cta-group">
+                    <span className="integration-cta connected">
+                      <Check size={12} />
+                      Connected
+                    </span>
+                    <button className="btn-link" onClick={() => setShowJiraForm(!showJiraForm)}>
+                      {showJiraForm ? 'Cancel' : 'Update'}
+                    </button>
+                  </div>
+                ) : isConnected && canDisconnect.has(def.id) ? (
+                  <div className="integration-cta-group">
+                    <span className="integration-cta connected">
+                      <Check size={12} />
+                      Connected
+                    </span>
+                    <button className="btn-link" onClick={() => handleDisconnect(def)}>Disconnect</button>
+                  </div>
+                ) : isConnected ? (
+                  <span className="integration-cta connected">
+                    <Check size={12} />
+                    Connected
+                  </span>
+                ) : isError && canConnect.has(def.id) ? (
+                  <button className="integration-cta connect-btn" onClick={() => handleConnect(def)}>
+                    <Link2 size={12} />
+                    Reconnect
                   </button>
-                </>
-              ) : (
-                <button className="btn-primary-sm" onClick={() => setShowJiraForm(!showJiraForm)}>
-                  <Key size={14} />
-                  Add API Key
-                </button>
+                ) : isError ? (
+                  <button className="integration-cta retry-btn" onClick={refreshIntegrations} disabled={refreshing}>
+                    <RefreshCw size={12} className={refreshing ? 'spin' : ''} />
+                    Retry
+                  </button>
+                ) : canConnect.has(def.id) ? (
+                  <button className="integration-cta connect-btn" onClick={() => handleConnect(def)}>
+                    <Link2 size={12} />
+                    Connect
+                  </button>
+                ) : (
+                  <span className="integration-cta disconnected-label">
+                    <CircleDot size={12} />
+                    Not configured
+                  </span>
+                )}
+              </div>
+
+              {/* Jira token form (inline expand) */}
+              {def.id === 'jira' && showJiraForm && (
+                <form className="integration-form" onSubmit={saveJiraToken}>
+                  <div className="form-help">
+                    <p>
+                      Create an API token at{' '}
+                      <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener noreferrer">
+                        Atlassian Account Settings
+                      </a>
+                    </p>
+                  </div>
+                  <div className="form-row">
+                    <input
+                      type="password"
+                      placeholder="Paste your Jira API token"
+                      value={jiraToken}
+                      onChange={(e) => setJiraToken(e.target.value)}
+                      className="form-input"
+                      autoComplete="off"
+                    />
+                    <button type="submit" className="btn-primary-sm" disabled={jiraSaving || !jiraToken.trim()}>
+                      {jiraSaving ? <Loader2 size={14} className="spin" /> : 'Save'}
+                    </button>
+                  </div>
+                  {jiraError && (
+                    <div className="form-error">
+                      <AlertCircle size={14} />
+                      {jiraError}
+                    </div>
+                  )}
+                  {jiraSuccess && (
+                    <div className="form-success">
+                      <Check size={14} />
+                      {jiraSuccess}
+                    </div>
+                  )}
+                </form>
               )}
             </div>
-          </div>
-
-          {showJiraForm && (
-            <form className="integration-form" onSubmit={saveJiraToken}>
-              <div className="form-help">
-                <p>
-                  Create an API token at{' '}
-                  <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener noreferrer">
-                    Atlassian Account Settings
-                  </a>
-                </p>
-              </div>
-              <div className="form-row">
-                <input
-                  type="password"
-                  placeholder="Paste your Jira API token"
-                  value={jiraToken}
-                  onChange={(e) => setJiraToken(e.target.value)}
-                  className="form-input"
-                  autoComplete="off"
-                />
-                <button type="submit" className="btn-primary-sm" disabled={jiraSaving || !jiraToken.trim()}>
-                  {jiraSaving ? <Loader2 size={14} className="spin" /> : 'Save'}
-                </button>
-              </div>
-              {jiraError && (
-                <div className="form-error">
-                  <AlertCircle size={14} />
-                  {jiraError}
-                </div>
-              )}
-              {jiraSuccess && (
-                <div className="form-success">
-                  <Check size={14} />
-                  {jiraSuccess}
-                </div>
-              )}
-            </form>
-          )}
-        </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -733,131 +725,42 @@ const styles = `
   margin: 0 0 16px 0;
 }
 
-/* Integration Cards */
-.integration-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.integration-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-}
-
-.integration-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.integration-icon.google {
-  background: rgba(66, 133, 244, 0.1);
-  color: #4285f4;
-}
-
-.integration-icon.slack {
-  background: rgba(74, 21, 75, 0.1);
-  color: #4a154b;
-}
-
-.integration-icon.jira {
-  background: rgba(0, 82, 204, 0.1);
-  color: #0052cc;
-}
-
-.integration-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.integration-info h3 {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 4px 0;
-}
-
-.integration-info p {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.integration-status {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.status-badge.connected {
-  background: rgba(26, 127, 55, 0.1);
-  color: var(--accent-green);
-}
-
-.status-badge.disconnected {
-  background: rgba(207, 34, 46, 0.1);
-  color: var(--accent-red);
-}
-
-.status-badge.not-configured {
-  background: var(--bg-tertiary);
-  color: var(--text-muted);
-}
-
-.status-mode {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 /* Settings content - prevent layout shift */
 .settings-content {
   min-height: 500px;
 }
 
-/* Integration card expanded state */
-.integration-card.expanded {
-  flex-direction: column;
-  align-items: stretch;
+/* Settings integrations header with summary */
+.settings-integrations-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 16px;
 }
 
-.integration-card-header {
+.settings-integrations-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
-.integration-detail {
-  display: block;
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 4px;
+/* Integrations grid within settings - cap at 3 columns */
+.settings-section .integrations-grid {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-rows: auto;
 }
 
-/* Integration form */
+/* Integration card footer group for connected + disconnect */
+.integration-cta-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Integration form (Jira token) */
 .integration-form {
-  margin-top: 16px;
-  padding-top: 16px;
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-color);
 }
 
@@ -923,40 +826,6 @@ const styles = `
   font-size: 13px;
 }
 
-/* Integration notices */
-.integration-notice {
-  display: flex;
-  gap: 10px;
-  margin-top: 16px;
-  padding: 12px;
-  border-radius: 6px;
-  font-size: 13px;
-}
-
-.integration-notice.warning {
-  background: rgba(207, 106, 0, 0.1);
-  border: 1px solid rgba(207, 106, 0, 0.2);
-  color: var(--accent-amber);
-}
-
-.integration-notice svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.integration-notice strong {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text-primary);
-}
-
-.integration-notice p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
 .btn-primary-sm {
   padding: 6px 12px;
   background: var(--accent-blue);
@@ -986,19 +855,6 @@ const styles = `
 
 .btn-link:hover {
   color: var(--text-primary);
-}
-
-.integration-help {
-  margin-top: 24px;
-  padding: 12px 16px;
-  background: var(--bg-tertiary);
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.integration-help a {
-  color: var(--accent-blue);
 }
 
 /* Preferences */
@@ -1305,6 +1161,28 @@ const styles = `
 .api-table .error-high {
   color: var(--accent-red);
   font-weight: 500;
+}
+
+/* Skeleton loading */
+.skeleton-text {
+  height: 14px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--bg-tertiary) 25%, var(--border-color) 50%, var(--bg-tertiary) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+.integration-status-pill.skeleton {
+  background: transparent;
+}
+
+.integration-card.loading {
+  pointer-events: none;
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 .spin {
