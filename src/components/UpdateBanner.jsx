@@ -71,6 +71,9 @@ function UpdateBanner() {
         </span>
       </div>
       <div className="update-banner-actions">
+        <a className="update-banner-link" href="https://snow.spotify.net/s/pm-os" target="_blank" rel="noopener noreferrer">
+          Release notes
+        </a>
         {updateInfo.downloadUrl && (
           <button className="update-banner-download" onClick={handleDownload}>
             Download

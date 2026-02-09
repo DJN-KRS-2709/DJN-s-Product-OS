@@ -337,6 +337,7 @@ a.nav-item {
 /* Main content */
 .main-content {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1583,26 +1584,22 @@ a.nav-item {
   border-left: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   overflow: hidden;
-  transition: transform 0.2s ease-in-out, opacity 0.2s ease-in-out;
+  transition: width 0.2s ease-in-out, opacity 0.2s ease-in-out;
 }
 
 .terminal-panel.open {
   /* Width controlled by inline style for resizing */
-  transform: translateX(0);
   opacity: 1;
 }
 
 .terminal-panel.closed {
-  /* Keep rendered but hidden off-screen so terminal pre-initializes */
-  position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: 480px;
-  transform: translateX(100%);
+  /* Keep rendered but hidden so terminal pre-initializes */
+  width: 0 !important;
   opacity: 0;
   pointer-events: none;
+  border-left: none;
 }
 
 .terminal-resize-handle {
@@ -6391,6 +6388,20 @@ button.goal-card-count {
 .update-banner-download:hover {
   background: #f0f6ff;
   transform: translateY(-1px);
+}
+
+.update-banner-link {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+.update-banner-link:hover {
+  color: white;
+  background: rgba(255, 255, 255, 0.15);
 }
 
 .update-banner-dismiss {
