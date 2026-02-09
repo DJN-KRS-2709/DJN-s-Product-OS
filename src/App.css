@@ -6390,20 +6390,6 @@ button.goal-card-count {
   transform: translateY(-1px);
 }
 
-.update-banner-link {
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 13px;
-  text-decoration: none;
-  padding: 6px 12px;
-  border-radius: 6px;
-  transition: all 0.15s ease;
-}
-
-.update-banner-link:hover {
-  color: white;
-  background: rgba(255, 255, 255, 0.15);
-}
-
 .update-banner-dismiss {
   background: rgba(255, 255, 255, 0.15);
   color: white;
