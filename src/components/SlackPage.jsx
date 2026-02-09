@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { MessageSquare, Send, Eye, Check, X, AlertCircle, Loader2, RefreshCw, Hash, Lock, Sparkles, Inbox, AtSign, Reply, Wand2, Key, Users, Zap, ThumbsUp, HelpCircle, Clock } from 'lucide-react'
+import { MessageSquare, Send, Eye, Check, X, AlertCircle, Loader2, RefreshCw, Hash, Lock, Sparkles, Inbox, AtSign, Reply, Wand2, Key, Users, Zap, ThumbsUp, HelpCircle, Clock, Undo2 } from 'lucide-react'
 
 const SLACK_PREFS_KEY = 'pm-os-slack-prefs'
 
@@ -81,6 +81,7 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
   const [freeformMessage, setFreeformMessage] = useState('')
   const [refiningMessage, setRefiningMessage] = useState(false)
   const [freeformRefinePrompt, setFreeformRefinePrompt] = useState('')
+  const [freeformUndoStack, setFreeformUndoStack] = useState([]) // Undo history for freeform
 
   // Thought leadership state
   const [tlChannel, setTlChannel] = useState('')
@@ -90,6 +91,7 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
   const [generatingDraft, setGeneratingDraft] = useState(false)
   const [tlRefinePrompt, setTlRefinePrompt] = useState('')
   const [refiningTl, setRefiningTl] = useState(false)
+  const [tlUndoStack, setTlUndoStack] = useState([]) // Undo history for TL draft
 
   // Send state
   const [sending, setSending] = useState(false)
@@ -104,6 +106,10 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
   const [generatingReply, setGeneratingReply] = useState(false)
   const [replyRefinePrompt, setReplyRefinePrompt] = useState('')
   const [refiningReply, setRefiningReply] = useState(false)
+  const [replyUndoStack, setReplyUndoStack] = useState([]) // Undo history for reply
+
+  // Bet update undo state
+  const [betUndoStacks, setBetUndoStacks] = useState({}) // { betName: [previous texts] }
 
   // Load preferences from localStorage
   useEffect(() => {
@@ -252,6 +258,12 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
   const regenerateUpdate = async (bet) => {
     setRegeneratingBet(bet.bet)
     try {
+      // Save current text to undo stack before regenerating
+      setBetUndoStacks(prev => ({
+        ...prev,
+        [bet.bet]: [...(prev[bet.bet] || []), bet.updateText]
+      }))
+
       const res = await fetch('/api/slack/regenerate-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -271,6 +283,11 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
       setPreviewBet(bet.bet)
     } catch (e) {
       setError(e.message)
+      // Remove the undo entry if regeneration failed
+      setBetUndoStacks(prev => ({
+        ...prev,
+        [bet.bet]: (prev[bet.bet] || []).slice(0, -1)
+      }))
     } finally {
       setRegeneratingBet(null)
     }
@@ -282,6 +299,12 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
 
     setRefiningBet(bet.bet)
     try {
+      // Save current text to undo stack before refining
+      setBetUndoStacks(prev => ({
+        ...prev,
+        [bet.bet]: [...(prev[bet.bet] || []), bet.updateText]
+      }))
+
       const res = await fetch('/api/slack/refine-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -303,6 +326,11 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
       setRefinePrompts(prev => ({ ...prev, [bet.bet]: '' }))
     } catch (e) {
       setError(e.message)
+      // Remove the undo entry if refinement failed
+      setBetUndoStacks(prev => ({
+        ...prev,
+        [bet.bet]: (prev[bet.bet] || []).slice(0, -1)
+      }))
     } finally {
       setRefiningBet(null)
     }
@@ -524,6 +552,9 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
     if (!freeformMessage.trim() || !freeformRefinePrompt.trim()) return
     setRefiningMessage(true)
     try {
+      // Save current text to undo stack before refining
+      setFreeformUndoStack(prev => [...prev, freeformMessage])
+
       const res = await fetch('/api/slack/refine', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -538,6 +569,8 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
       setFreeformRefinePrompt('')
     } catch (e) {
       setError(e.message)
+      // Remove the undo entry if refinement failed
+      setFreeformUndoStack(prev => prev.slice(0, -1))
     } finally {
       setRefiningMessage(false)
     }
@@ -547,6 +580,9 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
     if (!tlDraft.trim() || !tlRefinePrompt.trim()) return
     setRefiningTl(true)
     try {
+      // Save current text to undo stack before refining
+      setTlUndoStack(prev => [...prev, tlDraft])
+
       const res = await fetch('/api/slack/refine', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -561,6 +597,8 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
       setTlRefinePrompt('')
     } catch (e) {
       setError(e.message)
+      // Remove the undo entry if refinement failed
+      setTlUndoStack(prev => prev.slice(0, -1))
     } finally {
       setRefiningTl(false)
     }
@@ -570,6 +608,9 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
     if (!replyDraft.trim() || !replyRefinePrompt.trim()) return
     setRefiningReply(true)
     try {
+      // Save current text to undo stack before refining
+      setReplyUndoStack(prev => [...prev, replyDraft])
+
       const res = await fetch('/api/slack/refine', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -584,9 +625,46 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
       setReplyRefinePrompt('')
     } catch (e) {
       setError(e.message)
+      // Remove the undo entry if refinement failed
+      setReplyUndoStack(prev => prev.slice(0, -1))
     } finally {
       setRefiningReply(false)
     }
+  }
+
+  // Undo functions for AI refinements
+  const undoBetUpdate = (betName) => {
+    const stack = betUndoStacks[betName] || []
+    if (stack.length === 0) return
+    const previousText = stack[stack.length - 1]
+    setBets(prev => prev.map(b =>
+      b.bet === betName ? { ...b, updateText: previousText } : b
+    ))
+    setBetUndoStacks(prev => ({
+      ...prev,
+      [betName]: stack.slice(0, -1)
+    }))
+  }
+
+  const undoFreeformMessage = () => {
+    if (freeformUndoStack.length === 0) return
+    const previousText = freeformUndoStack[freeformUndoStack.length - 1]
+    setFreeformMessage(previousText)
+    setFreeformUndoStack(prev => prev.slice(0, -1))
+  }
+
+  const undoTlDraft = () => {
+    if (tlUndoStack.length === 0) return
+    const previousText = tlUndoStack[tlUndoStack.length - 1]
+    setTlDraft(previousText)
+    setTlUndoStack(prev => prev.slice(0, -1))
+  }
+
+  const undoReplyDraft = () => {
+    if (replyUndoStack.length === 0) return
+    const previousText = replyUndoStack[replyUndoStack.length - 1]
+    setReplyDraft(previousText)
+    setReplyUndoStack(prev => prev.slice(0, -1))
   }
 
   // Check for duplicate messages
@@ -1005,6 +1083,16 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
                             {refiningReply ? <Loader2 className="spinner" size={14} /> : <Wand2 size={14} />}
                             Refine
                           </button>
+                          {replyUndoStack.length > 0 && (
+                            <button
+                              className="btn slack-undo-btn"
+                              onClick={undoReplyDraft}
+                              title="Undo last AI change"
+                            >
+                              <Undo2 size={14} />
+                              Undo
+                            </button>
+                          )}
                         </div>
                         <div className="slack-reply-send">
                           <button
@@ -1131,6 +1219,16 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
                               {refiningBet === bet.bet ? <Loader2 size={14} className="spinner" /> : <Wand2 size={14} />}
                               Refine
                             </button>
+                            {(betUndoStacks[bet.bet]?.length > 0) && (
+                              <button
+                                className="btn slack-undo-btn"
+                                onClick={() => undoBetUpdate(bet.bet)}
+                                title="Undo last AI change"
+                              >
+                                <Undo2 size={14} />
+                                Undo
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}
@@ -1203,6 +1301,16 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
                 {refiningMessage ? <Loader2 className="spinner" size={14} /> : <Wand2 size={14} />}
                 Refine
               </button>
+              {freeformUndoStack.length > 0 && (
+                <button
+                  className="btn slack-undo-btn"
+                  onClick={undoFreeformMessage}
+                  title="Undo last AI change"
+                >
+                  <Undo2 size={14} />
+                  Undo
+                </button>
+              )}
             </div>
 
             <div className="slack-send-actions">
@@ -1303,6 +1411,16 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
                     {refiningTl ? <Loader2 className="spinner" size={14} /> : <Wand2 size={14} />}
                     Refine
                   </button>
+                  {tlUndoStack.length > 0 && (
+                    <button
+                      className="btn slack-undo-btn"
+                      onClick={undoTlDraft}
+                      title="Undo last AI change"
+                    >
+                      <Undo2 size={14} />
+                      Undo
+                    </button>
+                  )}
                 </div>
 
                 <div className="slack-send-actions">

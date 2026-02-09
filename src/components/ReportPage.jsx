@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut, Link2, Search, Plus, Sparkles, Edit3, RotateCcw, RefreshCw } from 'lucide-react'
+import { FileText, Send, Eye, Check, X, AlertCircle, Loader2, Key, LogOut, Link2, Search, Plus, Sparkles, Edit3, RotateCcw, RefreshCw, Undo2 } from 'lucide-react'
 
 // Demo reports for onboarding tour
 const DEMO_REPORTS = [
@@ -90,6 +90,7 @@ function ReportPage({ currentUser, demoMode, embedded = false }) {
   // Editing state - tracks user modifications to update text
   const [editedUpdates, setEditedUpdates] = useState({}) // { reportId: editedText }
   const [refiningReport, setRefiningReport] = useState(null) // reportId being refined
+  const [undoStacks, setUndoStacks] = useState({}) // { reportId: [previous texts] } - for AI undo
 
   // Groove linking modal state
   const [grooveModal, setGrooveModal] = useState(null) // { report, searchQuery, results, searching, selected }
@@ -195,6 +196,13 @@ function ReportPage({ currentUser, demoMode, embedded = false }) {
     setRefiningReport(report.id)
     try {
       const currentText = getUpdateText(report)
+
+      // Save current text to undo stack before refining
+      setUndoStacks(prev => ({
+        ...prev,
+        [report.id]: [...(prev[report.id] || []), currentText]
+      }))
+
       const response = await fetch('/api/report/refine', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -210,12 +218,34 @@ function ReportPage({ currentUser, demoMode, embedded = false }) {
         setEditedUpdates(prev => ({ ...prev, [report.id]: data.refinedText }))
       } else if (data.error) {
         setError(data.error)
+        // Remove the undo entry if refinement failed
+        setUndoStacks(prev => ({
+          ...prev,
+          [report.id]: (prev[report.id] || []).slice(0, -1)
+        }))
       }
     } catch (e) {
       setError('Failed to refine update: ' + e.message)
+      // Remove the undo entry if refinement failed
+      setUndoStacks(prev => ({
+        ...prev,
+        [report.id]: (prev[report.id] || []).slice(0, -1)
+      }))
     } finally {
       setRefiningReport(null)
     }
+  }
+
+  // Undo AI refinement
+  const undoRefine = (reportId) => {
+    const stack = undoStacks[reportId] || []
+    if (stack.length === 0) return
+    const previousText = stack[stack.length - 1]
+    setEditedUpdates(prev => ({ ...prev, [reportId]: previousText }))
+    setUndoStacks(prev => ({
+      ...prev,
+      [reportId]: stack.slice(0, -1)
+    }))
   }
 
   // Update Jira epic description from bet documents
@@ -711,6 +741,16 @@ function ReportPage({ currentUser, demoMode, embedded = false }) {
                         )}
                         Refine with AI
                       </button>
+                      {(undoStacks[report.id]?.length > 0) && (
+                        <button
+                          className="report-undo-btn"
+                          onClick={() => undoRefine(report.id)}
+                          title="Undo last AI change"
+                        >
+                          <Undo2 size={14} />
+                          Undo
+                        </button>
+                      )}
                       {editedUpdates[report.id] !== undefined && (
                         <button
                           className="report-reset-btn"

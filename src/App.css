@@ -2613,7 +2613,8 @@ a.nav-item {
 }
 
 .report-refine-btn,
-.report-reset-btn {
+.report-reset-btn,
+.report-undo-btn {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2650,6 +2651,16 @@ a.nav-item {
 .report-reset-btn:hover {
   background: var(--bg-tertiary);
   color: var(--text-primary);
+}
+
+.report-undo-btn {
+  background: var(--bg-tertiary);
+  color: var(--accent-orange);
+  border: 1px solid var(--accent-orange);
+}
+
+.report-undo-btn:hover {
+  background: rgba(210, 153, 34, 0.15);
 }
 
 .report-edited-badge {
@@ -3639,6 +3650,21 @@ a.nav-item {
   gap: 6px;
   padding: 8px 16px;
   white-space: nowrap;
+}
+
+.slack-undo-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  white-space: nowrap;
+  background: var(--bg-tertiary);
+  color: var(--accent-orange);
+  border: 1px solid var(--accent-orange);
+}
+
+.slack-undo-btn:hover {
+  background: rgba(210, 153, 34, 0.15);
 }
 
 .slack-send-actions {

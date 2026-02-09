@@ -1,7 +1,7 @@
 {
   "name": "pm-os",
   "productName": "PM OS",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Product Management Operating System - Desktop App",
   "main": "electron/main/index.js",
   "scripts": {
