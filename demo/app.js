@@ -48,6 +48,8 @@ class ProductOSDemo {
     this.settingsTab = 'integrations'
     this.metricsSearch = ''
     this.expandedMetrics = {}
+    this.favoriteMetrics = new Set(['monthly_recurring_revenue', 'reconciliation_discrepancy_rate'])
+    this.metricsFilterFavorites = false
     this.weekOffset = 0
 
     this.init()
@@ -75,6 +77,7 @@ class ProductOSDemo {
     // Handle custom events
     window.addEventListener('open-claude-task', (e) => {
       this.terminalOpen = true
+      this.terminalMaximized = false
       const terminal = this.terminals.find(t => t.id === this.activeTerminalId)
       if (terminal) {
         terminal.history.push({ type: 'system', text: `Starting Claude for: ${e.detail.task.title}` })
@@ -93,6 +96,10 @@ class ProductOSDemo {
     this.currentView = view
     this.currentDomain = domain || null
     this.currentBet = bet || null
+    if (this.terminalMaximized) {
+      this.terminalMaximized = false
+      this.renderTerminal()
+    }
     this.renderPage()
     this.renderSidebar()
   }
@@ -898,9 +905,20 @@ class ProductOSDemo {
   }
 
   // ─── METRICS PAGE ──────────────────────────────────────────
+  toggleFavoriteMetric(metricName) {
+    if (this.favoriteMetrics.has(metricName)) {
+      this.favoriteMetrics.delete(metricName)
+    } else {
+      this.favoriteMetrics.add(metricName)
+    }
+    this.renderPage()
+  }
+
   renderMetricsPage(el) {
     const metrics = MOCK_DATA.metrics
-    const filtered = metrics.filter(m => {
+    const favCount = this.favoriteMetrics.size
+    let filtered = metrics.filter(m => {
+      if (this.metricsFilterFavorites && !this.favoriteMetrics.has(m.name)) return false
       if (!this.metricsSearch) return true
       return m.name.toLowerCase().includes(this.metricsSearch.toLowerCase()) ||
         m.description.toLowerCase().includes(this.metricsSearch.toLowerCase())
@@ -922,6 +940,10 @@ class ProductOSDemo {
               <i data-lucide="search" style="width:16px;height:16px"></i>
               <input type="text" placeholder="Search metrics..." value="${this.metricsSearch}" oninput="app.metricsSearch=this.value; app.renderPage()">
             </div>
+            <button class="metrics-favorite-filter ${this.metricsFilterFavorites ? 'active' : ''}" onclick="app.metricsFilterFavorites=!app.metricsFilterFavorites; app.renderPage()" title="${this.metricsFilterFavorites ? 'Show all metrics' : 'Show favorites only'}">
+              <i data-lucide="star" style="width:16px;height:16px"></i>
+              Favorites${favCount > 0 ? ` (${favCount})` : ''}
+            </button>
             <button class="metrics-refresh">
               <i data-lucide="refresh-cw" style="width:16px;height:16px"></i>
               Refresh
@@ -932,6 +954,7 @@ class ProductOSDemo {
         <div class="metrics-grid">
           ${filtered.map(metric => {
             const expanded = this.expandedMetrics[metric.name]
+            const isFav = this.favoriteMetrics.has(metric.name)
             const lastVal = metric.sampleData[metric.sampleData.length - 1]?.value
             const prevVal = metric.sampleData[metric.sampleData.length - 2]?.value
             const trend = prevVal ? ((lastVal - prevVal) / prevVal * 100).toFixed(1) : 0
@@ -941,9 +964,9 @@ class ProductOSDemo {
             return `
               <div class="metric-card ${expanded ? 'expanded' : ''}">
                 <div class="metric-card-header" onclick="app.expandedMetrics['${metric.name}']=!app.expandedMetrics['${metric.name}']; app.renderPage()">
-                  <div class="metric-card-icon">
-                    <i data-lucide="bar-chart-3" style="width:18px;height:18px"></i>
-                  </div>
+                  <button class="metric-favorite-btn ${isFav ? 'active' : ''}" onclick="event.stopPropagation(); app.toggleFavoriteMetric('${metric.name}')" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">
+                    <i data-lucide="star" style="width:16px;height:16px"></i>
+                  </button>
                   <div class="metric-card-info">
                     <div class="metric-card-title-row">
                       <h3>${metric.name.replace(/_/g, ' ')}</h3>
@@ -1389,7 +1412,7 @@ class ProductOSDemo {
       id: this.nextTerminalId++,
       name: `Terminal ${this.terminals.length + 1}`,
       history: [
-        { type: 'system', text: 'Claude PM Copilot v1.1.1' },
+        { type: 'system', text: 'Claude PM Copilot v1.1.3' },
         { type: 'system', text: 'Type a message to get help with product management tasks.' }
       ]
     }
@@ -1451,6 +1474,21 @@ class ProductOSDemo {
 
     panel.className = `terminal-panel ${this.terminalOpen ? 'open' : 'closed'} ${this.terminalMaximized ? 'maximized' : ''}`
 
+    // Set width for side panel mode
+    if (this.terminalOpen && !this.terminalMaximized) {
+      panel.style.width = '480px'
+      panel.style.minWidth = '480px'
+    } else {
+      panel.style.width = ''
+      panel.style.minWidth = ''
+    }
+
+    // Toggle terminal-visible class on app container so main content adjusts
+    const appEl = document.getElementById('app')
+    if (appEl) {
+      appEl.classList.toggle('terminal-visible', this.terminalOpen && !this.terminalMaximized)
+    }
+
     if (!this.terminalOpen) {
       panel.innerHTML = ''
       return
@@ -1462,7 +1500,7 @@ class ProductOSDemo {
     // Initialize with a welcome if empty
     if (activeTerminal.history.length === 0) {
       activeTerminal.history = [
-        { type: 'system', text: 'Claude PM Copilot v1.1.1' },
+        { type: 'system', text: 'Claude PM Copilot v1.1.3' },
         { type: 'system', text: 'Type a message to get help with product management tasks.' },
         { type: 'prompt', text: 'What would you like to work on today?' }
       ]

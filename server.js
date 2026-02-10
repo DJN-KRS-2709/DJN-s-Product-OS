@@ -143,14 +143,23 @@ async function syncWorkspaceRepo() {
   console.log(`Workspace synced: ${workspaceDir}`);
 }
 
+// Path safety helper - prevents directory traversal
+function safePath(root, userPath) {
+  const resolved = path.resolve(root, userPath);
+  if (!resolved.startsWith(path.resolve(root))) {
+    throw Object.assign(new Error('Access denied'), { status: 403 });
+  }
+  return resolved;
+}
+
 // File helpers - local filesystem only
 async function getFileContent(filePath) {
-  const fullPath = path.join(WORKSPACE_ROOT, filePath);
+  const fullPath = safePath(WORKSPACE_ROOT, filePath);
   return await fs.readFile(fullPath, 'utf-8');
 }
 
 async function listDirectory(dirPath) {
-  const fullPath = path.join(WORKSPACE_ROOT, dirPath);
+  const fullPath = safePath(WORKSPACE_ROOT, dirPath);
   const items = await fs.readdir(fullPath);
   const result = [];
   for (const item of items) {
@@ -290,6 +299,15 @@ let slackClientSecret = process.env.SLACK_CLIENT_SECRET || null;
 const SLACK_REDIRECT_URI = process.env.SLACK_REDIRECT_URI || `${BACKEND_URL}/api/auth/slack/callback`;
 
 // Track preferred Slack auth mode per user: 'token' or 'oauth'
+// Capped to prevent unbounded growth
+const MAX_MAP_SIZE = 1000;
+function cappedSet(map, key, value) {
+  if (map.size >= MAX_MAP_SIZE && !map.has(key)) {
+    const firstKey = map.keys().next().value;
+    map.delete(firstKey);
+  }
+  map.set(key, value);
+}
 const slackAuthMode = new Map();
 
 // OpenAI API configuration
@@ -532,14 +550,16 @@ async function getAuthenticatedClient(username) {
   const tokens = await loadTokens(username);
   if (!tokens) return null;
 
-  oauth2Client.setCredentials(tokens);
+  // Create a per-request client to avoid race conditions between users
+  const client = new OAuth2Client(GOOGLE_CLIENT_ID, googleClientSecret, REDIRECT_URI);
+  client.setCredentials(tokens);
 
   // Check if token is expired and refresh if needed
   if (tokens.expiry_date && Date.now() >= tokens.expiry_date - 60000) {
     try {
-      const { credentials } = await oauth2Client.refreshAccessToken();
+      const { credentials } = await client.refreshAccessToken();
       await saveTokens(username, credentials);
-      oauth2Client.setCredentials(credentials);
+      client.setCredentials(credentials);
     } catch (e) {
       console.error('Failed to refresh token:', e);
       await clearTokens(username);
@@ -547,7 +567,7 @@ async function getAuthenticatedClient(username) {
     }
   }
 
-  return oauth2Client;
+  return client;
 }
 
 // Electron mode detection
@@ -572,11 +592,6 @@ const corsOptions = {
 
     // Also allow any *.spotify.net subdomain
     if (origin.endsWith('.spotify.net')) {
-      return callback(null, true);
-    }
-
-    // Allow nip.io domains (for load balancer access via IP-based DNS)
-    if (origin.endsWith('.nip.io')) {
       return callback(null, true);
     }
 
@@ -1221,12 +1236,12 @@ app.get('/api/file', async (req, res) => {
 // Save file content
 app.post('/api/file', async (req, res) => {
   try {
-    const filePath = path.join(WORKSPACE_ROOT, req.body.path);
+    const filePath = safePath(WORKSPACE_ROOT, req.body.path);
     await fs.writeFile(filePath, req.body.content, 'utf-8');
     scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 });
 
@@ -1455,7 +1470,7 @@ app.get('/api/contradictions', async (req, res) => {
 // Get folder contents
 app.get('/api/folder', async (req, res) => {
   try {
-    const folderPath = path.join(WORKSPACE_ROOT, req.query.path);
+    const folderPath = safePath(WORKSPACE_ROOT, req.query.path);
     const items = await fs.readdir(folderPath);
     const contents = [];
 
@@ -1985,11 +2000,11 @@ app.get('/api/excalidraw/load', async (req, res) => {
     const name = req.query.name;
     if (!name) return res.status(400).json({ error: 'Name required' });
 
-    const filePath = path.join(EXCALIDRAW_DIR, `${name}.excalidraw`);
+    const filePath = safePath(EXCALIDRAW_DIR, `${name}.excalidraw`);
     const content = await fs.readFile(filePath, 'utf-8');
     res.json(JSON.parse(content));
   } catch (e) {
-    res.status(404).json({ error: 'Drawing not found' });
+    res.status(e.status || 404).json({ error: 'Drawing not found' });
   }
 });
 
@@ -1999,11 +2014,11 @@ app.post('/api/excalidraw/save', async (req, res) => {
     const { name, elements, appState } = req.body;
     if (!name) return res.status(400).json({ error: 'Name required' });
 
-    const filePath = path.join(EXCALIDRAW_DIR, `${name}.excalidraw`);
+    const filePath = safePath(EXCALIDRAW_DIR, `${name}.excalidraw`);
     await fs.writeFile(filePath, JSON.stringify({ elements, appState }, null, 2));
     res.json({ success: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -2012,7 +2027,7 @@ app.delete('/api/excalidraw/delete', async (req, res) => {
     const name = req.query.name;
     if (!name) return res.status(400).json({ error: 'Name required' });
 
-    const filePath = path.join(EXCALIDRAW_DIR, `${name}.excalidraw`);
+    const filePath = safePath(EXCALIDRAW_DIR, `${name}.excalidraw`);
     await fs.unlink(filePath);
     res.json({ success: true });
   } catch (e) {
@@ -3856,7 +3871,7 @@ app.post('/api/auth/slack/mode', async (req, res) => {
     return res.status(400).json({ error: 'OAuth mode not available - client credentials not configured' });
   }
 
-  slackAuthMode.set(username, mode);
+  cappedSet(slackAuthMode, username, mode);
   res.json({ success: true, mode });
 });
 
@@ -4648,7 +4663,7 @@ app.post('/api/slack/mark-seen', async (req, res) => {
     return res.status(400).json({ error: 'Username required' });
   }
 
-  slackLastSeen.set(username, Date.now());
+  cappedSet(slackLastSeen, username, Date.now());
   res.json({ success: true, lastSeen: Date.now() });
 });
 
@@ -4767,108 +4782,6 @@ app.post('/api/metrics/bigquery', async (req, res) => {
     });
   } catch (error) {
     console.error('BigQuery error:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Python Code Execution API
-app.post('/api/metrics/python', async (req, res) => {
-  try {
-    const { code } = req.body;
-
-    if (!code) {
-      return res.status(400).json({ error: 'Code is required' });
-    }
-
-    // Wrap user code to output DataFrame as JSON
-    // User code should assign result to 'df' variable
-    const wrappedCode = [
-      'import pandas as pd',
-      'import json',
-      'import sys',
-      '',
-      '# User code - assign your result to df',
-      code,
-      '',
-      '# Output result as JSON',
-      'if "df" in dir() and isinstance(df, pd.DataFrame):',
-      '    output_df = df.head(1000)',
-      '    print(json.dumps({',
-      '        "rows": output_df.to_dict(orient="records"),',
-      '        "columns": list(output_df.columns),',
-      '        "totalRows": len(df),',
-      '        "truncated": len(df) > 1000',
-      '    }))',
-      'elif "result" in dir():',
-      '    if isinstance(result, pd.DataFrame):',
-      '        output_df = result.head(1000)',
-      '        print(json.dumps({',
-      '            "rows": output_df.to_dict(orient="records"),',
-      '            "columns": list(output_df.columns),',
-      '            "totalRows": len(result),',
-      '            "truncated": len(result) > 1000',
-      '        }))',
-      '    elif isinstance(result, (list, dict)):',
-      '        print(json.dumps({"data": result}))',
-      '    else:',
-      '        print(json.dumps({"value": str(result)}))',
-      'else:',
-      '    print(json.dumps({"error": "No df or result variable found. Assign your DataFrame to df."}))'
-    ].join('\n');
-
-    // Write to temp file
-    const tempFile = path.join('/tmp', `pm-os-python-${Date.now()}.py`);
-    await fs.writeFile(tempFile, wrappedCode, 'utf-8');
-
-    // Execute Python
-    const { execSync } = require('child_process');
-    try {
-      const output = execSync(`python3 "${tempFile}"`, {
-        encoding: 'utf-8',
-        timeout: 60000, // 60 second timeout
-        maxBuffer: 50 * 1024 * 1024, // 50MB buffer
-        env: {
-          ...process.env,
-          PYTHONUNBUFFERED: '1'
-        }
-      });
-
-      // Clean up temp file
-      await fs.unlink(tempFile).catch(() => {});
-
-      // Parse JSON output
-      const result = JSON.parse(output.trim());
-
-      // Detect column types if we have rows
-      const columnTypes = {};
-      if (result.rows && result.rows.length > 0 && result.columns) {
-        for (const col of result.columns) {
-          const sample = result.rows[0][col];
-          if (typeof sample === 'number') {
-            columnTypes[col] = 'number';
-          } else if (sample instanceof Date || (typeof sample === 'string' && /^\d{4}-\d{2}-\d{2}/.test(sample))) {
-            columnTypes[col] = 'date';
-          } else {
-            columnTypes[col] = 'string';
-          }
-        }
-      }
-
-      res.json({
-        ...result,
-        columnTypes,
-        truncated: result.totalRows > 1000
-      });
-    } catch (execError) {
-      // Clean up temp file on error
-      await fs.unlink(tempFile).catch(() => {});
-
-      // Extract Python error message
-      const stderr = execError.stderr || execError.message;
-      throw new Error(stderr);
-    }
-  } catch (error) {
-    console.error('Python execution error:', error);
     res.status(500).json({ error: error.message });
   }
 });
@@ -5058,11 +4971,20 @@ function generateDbtSql(metric, semanticModel, options = {}, catalog = null) {
   }
 
   // Build WHERE clause
+  const allowedOperators = ['=', '!=', '<', '>', '<=', '>=', 'LIKE', 'NOT LIKE', 'IN', 'NOT IN'];
   const whereParts = [dateFilter];
   for (const filter of filters) {
     if (filter.dimension && filter.value) {
-      const operator = filter.operator || '=';
-      whereParts.push(`${filter.dimension} ${operator} '${filter.value}'`);
+      // Validate dimension is a known column
+      const dimDef = semanticModel.dimensions?.find(d => d.name === filter.dimension);
+      if (!dimDef) continue;
+      // Validate operator
+      const operator = allowedOperators.includes((filter.operator || '=').toUpperCase())
+        ? filter.operator.toUpperCase()
+        : '=';
+      // Escape single quotes in value
+      const safeValue = String(filter.value).replace(/'/g, "\\'");
+      whereParts.push(`${filter.dimension} ${operator} '${safeValue}'`);
     }
   }
 

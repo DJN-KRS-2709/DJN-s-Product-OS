@@ -485,9 +485,7 @@ if [ -n "$DOWNLOADED_FROM_BROWSER" ] && [ -f "$DOWNLOADED_FROM_BROWSER" ]; then
     echo -e "  ${GREEN}✓${NC} Cleaned up Downloads folder"
 fi
 
-# Step 3: Fix signature and remove quarantine (so it opens without Gatekeeper warning)
-echo ""
-echo -e "${YELLOW}[3/5]${NC} Configuring app..."
+# Fix signature and remove quarantine (so it opens without Gatekeeper warning)
 # Remove quarantine and provenance attributes
 xattr -d com.apple.quarantine "$INSTALL_DIR/$APP_NAME.app" 2>/dev/null || true
 xattr -d com.apple.provenance "$INSTALL_DIR/$APP_NAME.app" 2>/dev/null || true

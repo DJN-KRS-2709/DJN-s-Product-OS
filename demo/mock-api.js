@@ -354,7 +354,7 @@ class MockAPI {
       id,
       title: 'Mock Groove Item',
       status: 'IN_PROGRESS',
-      owner: 'jamals@spotify.com'
+      owner: 'jamal@example.com'
     };
   }
 
@@ -478,8 +478,8 @@ class MockAPI {
     this.logCall('GET', '/api/version-check');
     await this.delay();
     return {
-      currentVersion: '1.1.1',
-      latestVersion: '1.1.1',
+      currentVersion: '1.1.3',
+      latestVersion: '1.1.3',
       updateAvailable: false
     };
   }

@@ -550,10 +550,10 @@ Control automation framework in development.`
         start: makeDate(todayOffset, 10, 0),
         end: makeDate(todayOffset, 11, 0),
         location: 'Room 4.12',
-        hangoutLink: 'https://spotify.zoom.us/j/987654321',
+        hangoutLink: 'https://zoom.us/j/987654321',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' },
-          { email: 'design@spotify.com', displayName: 'Design Team', responseStatus: 'accepted' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' },
+          { email: 'design@example.com', displayName: 'Design Team', responseStatus: 'accepted' }
         ]
       },
       {
@@ -562,11 +562,11 @@ Control automation framework in development.`
         start: makeDate(todayOffset, 14, 0),
         end: makeDate(todayOffset, 15, 0),
         location: 'Zoom',
-        hangoutLink: 'https://spotify.zoom.us/j/123456789',
+        hangoutLink: 'https://zoom.us/j/123456789',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' },
-          { email: 'alexk@spotify.com', displayName: 'Alex K', responseStatus: 'accepted' },
-          { email: 'sarahc@spotify.com', displayName: 'Sarah C', responseStatus: 'tentative' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' },
+          { email: 'alex@example.com', displayName: 'Alex K', responseStatus: 'accepted' },
+          { email: 'sarah@example.com', displayName: 'Sarah C', responseStatus: 'tentative' }
         ]
       },
       {
@@ -575,7 +575,7 @@ Control automation framework in development.`
         start: makeDate(todayOffset, 16, 0),
         end: makeDate(todayOffset, 17, 0),
         location: 'Room 3.08',
-        hangoutLink: 'https://spotify.zoom.us/j/555666777',
+        hangoutLink: 'https://zoom.us/j/555666777',
         attendees: []
       },
       {
@@ -584,10 +584,10 @@ Control automation framework in development.`
         start: makeDate(todayOffset < 4 ? todayOffset + 1 : 0, 11, 0),
         end: makeDate(todayOffset < 4 ? todayOffset + 1 : 0, 11, 30),
         location: 'Room 2.01',
-        hangoutLink: 'https://spotify.zoom.us/j/111222333',
+        hangoutLink: 'https://zoom.us/j/111222333',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' },
-          { email: 'manager@spotify.com', displayName: 'Manager', responseStatus: 'accepted' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' },
+          { email: 'manager@example.com', displayName: 'Manager', responseStatus: 'accepted' }
         ]
       },
       {
@@ -596,10 +596,10 @@ Control automation framework in development.`
         start: makeDate(todayOffset < 3 ? todayOffset + 2 : 1, 10, 0),
         end: makeDate(todayOffset < 3 ? todayOffset + 2 : 1, 12, 0),
         location: 'Main Conference Room',
-        hangoutLink: 'https://spotify.zoom.us/j/444555666',
+        hangoutLink: 'https://zoom.us/j/444555666',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' },
-          { email: 'product-team@spotify.com', displayName: 'Product Team', responseStatus: 'accepted' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' },
+          { email: 'product-team@example.com', displayName: 'Product Team', responseStatus: 'accepted' }
         ]
       },
       {
@@ -616,10 +616,10 @@ Control automation framework in development.`
         start: makeDate(0, 9, 30),
         end: makeDate(0, 10, 30),
         location: 'Room 5.01',
-        hangoutLink: 'https://spotify.zoom.us/j/888999000',
+        hangoutLink: 'https://zoom.us/j/888999000',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' },
-          { email: 'pricing@spotify.com', displayName: 'Pricing Team', responseStatus: 'accepted' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' },
+          { email: 'pricing@example.com', displayName: 'Pricing Team', responseStatus: 'accepted' }
         ]
       },
       {
@@ -628,10 +628,10 @@ Control automation framework in development.`
         start: makeDate(2, 9, 0),
         end: makeDate(2, 9, 15),
         location: 'Zoom',
-        hangoutLink: 'https://spotify.zoom.us/j/333444555',
+        hangoutLink: 'https://zoom.us/j/333444555',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' },
-          { email: 'finance-ops@spotify.com', displayName: 'Finance Ops', responseStatus: 'accepted' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' },
+          { email: 'finance-ops@example.com', displayName: 'Finance Ops', responseStatus: 'accepted' }
         ]
       },
       {
@@ -640,10 +640,10 @@ Control automation framework in development.`
         start: makeDate(3, 13, 0),
         end: makeDate(3, 14, 0),
         location: 'Room 3.02',
-        hangoutLink: 'https://spotify.zoom.us/j/777888999',
+        hangoutLink: 'https://zoom.us/j/777888999',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' },
-          { email: 'sarahc@spotify.com', displayName: 'Sarah C', responseStatus: 'accepted' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' },
+          { email: 'sarah@example.com', displayName: 'Sarah C', responseStatus: 'accepted' }
         ]
       },
       {
@@ -652,9 +652,9 @@ Control automation framework in development.`
         start: makeDate(4, 15, 0),
         end: makeDate(4, 16, 0),
         location: 'Town Square',
-        hangoutLink: 'https://spotify.zoom.us/j/000111222',
+        hangoutLink: 'https://zoom.us/j/000111222',
         attendees: [
-          { email: 'jamals@spotify.com', displayName: 'Jamal S', responseStatus: 'accepted' }
+          { email: 'jamal@example.com', displayName: 'Jamal S', responseStatus: 'accepted' }
         ]
       }
     ]
@@ -832,7 +832,7 @@ Control automation framework in development.`
   integrations: {
     googleCalendar: { authenticated: true, email: 'demo@example.com' },
     slack: { authenticated: true, teamName: 'Spotify', mode: 'oauth' },
-    jira: { authenticated: true, email: 'demo@spotify.com' },
+    jira: { authenticated: true, email: 'demo@example.com' },
     groove: { authenticated: true }
   },
 

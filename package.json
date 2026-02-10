@@ -134,15 +134,7 @@
       "dist/**/*",
       "node_modules/**/*"
     ],
-    "extraResources": [
-      {
-        "from": ".env.local",
-        "to": ".env.local",
-        "filter": [
-          "**/*"
-        ]
-      }
-    ],
+    "extraResources": [],
     "mac": {
       "category": "public.app-category.productivity",
       "icon": "build/icon.icns",
