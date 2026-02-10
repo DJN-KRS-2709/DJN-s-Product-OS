@@ -56,7 +56,6 @@ function scheduleCommitAndPush() {
 }
 
 // Secret Manager configuration (shared across features)
-const GCP_PROJECT = process.env.GCP_PROJECT || 'fine-pm-em-staff';
 let secretManagerClient = null;
 let secretManagerAvailable = true; // Assume available until proven otherwise
 let secretManagerCooldownUntil = 0; // Timestamp when cooldown ends
@@ -205,7 +204,7 @@ const BACKEND_URL = process.env.BACKEND_URL || `http://localhost:${PORT}`;
 
 // Google OAuth2 configuration
 // Client ID is public and can be safely hardcoded
-const GOOGLE_CLIENT_ID = '789210833395-smp4r6e3e45kk03oqejdmset646kikqn.apps.googleusercontent.com';
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '789210833395-smp4r6e3e45kk03oqejdmset646kikqn.apps.googleusercontent.com';
 const REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `${BACKEND_URL}/api/auth/google/callback`;
 
 // Google client secret - loaded from Secret Manager, env, or local file
@@ -232,7 +231,7 @@ async function loadGoogleClientSecret(forceRetry = false) {
   const client = getSecretManagerClient();
   if (client) {
     try {
-      const secretName = `projects/${GCP_PROJECT}/secrets/google-oauth-client-secret/versions/latest`;
+      const secretName = `projects/${getConfig('gcpProject')}/secrets/google-oauth-client-secret/versions/latest`;
       const result = await withTimeout(
         client.accessSecretVersion({ name: secretName }),
         8000 // 8 second timeout (increased from 5)
@@ -336,7 +335,7 @@ async function loadSlackSecrets(forceRetry = false) {
       try {
         const result = await withTimeout(
           client.accessSecretVersion({
-            name: `projects/${GCP_PROJECT}/secrets/slack-bot-user-token/versions/latest`
+            name: `projects/${getConfig('gcpProject')}/secrets/slack-bot-user-token/versions/latest`
           }),
           8000
         );
@@ -369,7 +368,7 @@ async function loadSlackSecrets(forceRetry = false) {
       try {
         const result = await withTimeout(
           client.accessSecretVersion({
-            name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_ID/versions/latest`
+            name: `projects/${getConfig('gcpProject')}/secrets/SLACK_CLIENT_ID/versions/latest`
           }),
           8000
         );
@@ -400,7 +399,7 @@ async function loadSlackSecrets(forceRetry = false) {
       try {
         const result = await withTimeout(
           client.accessSecretVersion({
-            name: `projects/${GCP_PROJECT}/secrets/SLACK_CLIENT_SECRET/versions/latest`
+            name: `projects/${getConfig('gcpProject')}/secrets/SLACK_CLIENT_SECRET/versions/latest`
           }),
           8000
         );
@@ -436,7 +435,7 @@ async function loadOpenAiSecret() {
   try {
     const result = await withTimeout(
       client.accessSecretVersion({
-        name: `projects/${GCP_PROJECT}/secrets/openai-api-key/versions/latest`
+        name: `projects/${getConfig('gcpProject')}/secrets/openai-api-key/versions/latest`
       }),
       5000
     );
@@ -908,7 +907,7 @@ app.get('/api/health/integrations', async (req, res) => {
 
   // 6. Jira status
   integrations.jira = {
-    baseUrl: JIRA_BASE_URL
+    baseUrl: getConfig('jiraBaseUrl')
   };
 
   if (username) {
@@ -992,7 +991,7 @@ app.get('/api/integrations/status', async (req, res) => {
       }
     ),
     checkIntegration(
-      { id: 'jira', name: 'Jira', type: 'API', description: 'Post progress updates to epics and tickets, with AI-generated summaries of bet status and milestones', endpoint: 'spotify.atlassian.net', isAutoConfigured: false },
+      { id: 'jira', name: 'Jira', type: 'API', description: 'Post progress updates to epics and tickets, with AI-generated summaries of bet status and milestones', endpoint: getConfig('jiraBaseUrl').replace(/^https?:\/\//, ''), isAutoConfigured: false },
       async () => {
         const token = username ? await loadJiraToken(username) : null;
         return { status: token ? 'connected' : 'disconnected' };
@@ -1009,7 +1008,7 @@ app.get('/api/integrations/status', async (req, res) => {
     checkIntegration(
       { id: 'bigquery', name: 'BigQuery', type: 'API', description: 'Execute product analytics queries server-side with read-only access to approved datasets and views', endpoint: 'bigquery.googleapis.com', isAutoConfigured: true },
       async () => {
-        const bigquery = new BigQuery({ projectId: GCP_PROJECT });
+        const bigquery = new BigQuery({ projectId: getConfig('gcpProject') });
         await bigquery.getDatasets({ maxResults: 1 });
         return { status: 'connected' };
       }
@@ -1025,8 +1024,12 @@ app.get('/api/integrations/status', async (req, res) => {
     checkIntegration(
       { id: 'netsuite', name: 'Netsuite Gateway', type: 'API', description: 'Fetch financial export data from Netsuite for metrics dashboards and reconciliation tracking', endpoint: 'netsuite-gateway-core.spotify.net', isAutoConfigured: true },
       async () => {
+        const netsuiteAccount = getConfig('netsuiteServiceAccount');
+        if (!netsuiteAccount) {
+          return { status: 'not_configured' };
+        }
         const { execSync } = require('child_process');
-        execSync('gcloud auth print-identity-token --impersonate-service-account=test-netsuite-gateway@netsuite-gateway-prod.iam.gserviceaccount.com --audiences=http://netsuite-gateway-core 2>/dev/null', { timeout: 4000, stdio: 'pipe' });
+        execSync(`gcloud auth print-identity-token --impersonate-service-account=${netsuiteAccount} --audiences=http://netsuite-gateway-core 2>/dev/null`, { timeout: 4000, stdio: 'pipe' });
         return { status: 'connected' };
       }
     ),
@@ -1034,6 +1037,70 @@ app.get('/api/integrations/status', async (req, res) => {
 
   const integrations = await Promise.all(checks);
   res.json({ integrations });
+});
+
+// Configuration management endpoints
+app.get('/api/config', (req, res) => {
+  const result = {};
+  for (const [key, schema] of Object.entries(CONFIG_SCHEMA)) {
+    result[key] = {
+      value: getConfig(key),
+      envOverridden: isEnvOverridden(key),
+      source: isEnvOverridden(key) ? 'env' : (configCache[key] ? 'config' : 'default'),
+      reload: schema.reload,
+    };
+  }
+  res.json(result);
+});
+
+app.post('/api/config', express.json(), async (req, res) => {
+  try {
+    const updates = req.body;
+    if (!updates || typeof updates !== 'object') {
+      return res.status(400).json({ error: 'Request body must be an object of key-value pairs' });
+    }
+
+    // Validate keys and check for env overrides
+    const invalid = Object.keys(updates).filter(k => !CONFIG_SCHEMA[k]);
+    if (invalid.length > 0) {
+      return res.status(400).json({ error: `Unknown config keys: ${invalid.join(', ')}` });
+    }
+
+    const envBlocked = Object.keys(updates).filter(k => isEnvOverridden(k));
+    if (envBlocked.length > 0) {
+      return res.status(409).json({ error: `Cannot update env-overridden keys: ${envBlocked.join(', ')}` });
+    }
+
+    // Merge with existing config and save
+    const merged = { ...configCache, ...updates };
+    // Remove keys set to empty string (reset to default)
+    for (const [k, v] of Object.entries(merged)) {
+      if (v === '') delete merged[k];
+    }
+    await saveConfigFile(merged);
+
+    // Determine which keys actually changed and what actions are needed
+    const changed = Object.keys(updates);
+    const needsRestart = changed.some(k => CONFIG_SCHEMA[k]?.reload === 'restart');
+    const restartKeys = changed.filter(k => CONFIG_SCHEMA[k]?.reload === 'restart');
+
+    // Client invalidation for 'invalidate' reload keys
+    if (changed.includes('grooveServiceAccount')) {
+      grooveClient = null;
+      grooveClientReady = false;
+    }
+    if (changed.includes('gcpProject')) {
+      secretManagerClient = null;
+    }
+
+    // Broadcast config change to SSE clients
+    broadcast('configChange', { changed, timestamp: Date.now() });
+
+    res.json({ success: true, changed, needsRestart, restartKeys });
+  } catch (e) {
+    console.error('Failed to save config:', e);
+    res.status(500).json({ error: 'Failed to save configuration' });
+  }
 });
 
 // Version check endpoint - reads pm-os-version.json from workspace
@@ -1248,7 +1315,7 @@ app.post('/api/file', async (req, res) => {
 // Get tasks
 app.get('/api/tasks', async (req, res) => {
   try {
-    const content = await getFileContent('/tasks.md');
+    const content = await getFileContent('tasks.md');
     res.json({ content, path: '/tasks.md' });
   } catch (error) {
     res.status(404).json({ error: 'Tasks file not found' });
@@ -1566,6 +1633,55 @@ async function ensurePmOsDir() {
   }
 }
 
+// Persistent config store (.pm-os/config.json)
+const CONFIG_FILE = path.join(PM_OS_DIR, 'config.json');
+
+const CONFIG_SCHEMA = {
+  gcpProject:             { envVar: 'GCP_PROJECT',              default: 'pm-os-shared',                                            sensitive: false, reload: 'restart'    },
+  googleClientId:         { envVar: 'GOOGLE_CLIENT_ID',         default: '789210833395-smp4r6e3e45kk03oqejdmset646kikqn.apps.googleusercontent.com', sensitive: false, reload: 'restart' },
+  grooveServiceAccount:   { envVar: 'GROOVE_SERVICE_ACCOUNT',   default: 'pm-os@pm-os-shared.iam.gserviceaccount.com',               sensitive: false, reload: 'invalidate' },
+  grooveOrgId:            { envVar: 'GROOVE_ORG_ID',            default: '3598bf59-007c-40f5-9597-6748bf2cf1aa',                     sensitive: false, reload: 'hot'        },
+  grooveParentInitiative: { envVar: 'GROOVE_PARENT_INITIATIVE', default: 'INIT-816',                                                 sensitive: false, reload: 'hot'        },
+  jiraBaseUrl:            { envVar: 'JIRA_BASE_URL',            default: 'https://spotify.atlassian.net',                            sensitive: false, reload: 'hot'        },
+  netsuiteServiceAccount: { envVar: 'NETSUITE_SERVICE_ACCOUNT', default: '',                                                         sensitive: false, reload: 'hot'        },
+  dbtRepo:                { envVar: 'DBT_REPO',                 default: 'git@ghe.spotify.net:jamals/pm-os-dbt.git',                 sensitive: false, reload: 'restart'    },
+  dbtRepoUrl:             { envVar: 'DBT_REPO_URL',             default: 'https://ghe.spotify.net/pm-os/metrics',                    sensitive: false, reload: 'hot'        },
+};
+
+let configCache = {};
+
+function loadConfigFileSync() {
+  try {
+    configCache = JSON.parse(require('fs').readFileSync(CONFIG_FILE, 'utf-8'));
+  } catch {
+    configCache = {};
+  }
+}
+
+async function saveConfigFile(data) {
+  await ensurePmOsDir();
+  configCache = data;
+  await fs.writeFile(CONFIG_FILE, JSON.stringify(data, null, 2));
+}
+
+function getConfig(key) {
+  const schema = CONFIG_SCHEMA[key];
+  if (!schema) throw new Error(`Unknown config key: ${key}`);
+  const envValue = process.env[schema.envVar];
+  if (envValue !== undefined && envValue !== '') return envValue;
+  if (configCache[key] !== undefined && configCache[key] !== '') return configCache[key];
+  return schema.default;
+}
+
+function isEnvOverridden(key) {
+  const schema = CONFIG_SCHEMA[key];
+  const envValue = process.env[schema.envVar];
+  return envValue !== undefined && envValue !== '';
+}
+
+// Load config at startup
+loadConfigFileSync();
+
 // Sent messages tracking
 async function loadSentMessages() {
   try {
@@ -1618,7 +1734,7 @@ async function appendAnalyticsEvents(newEvents) {
 async function streamEventsToBigQuery(events) {
   try {
     if (!bigqueryClient) {
-      bigqueryClient = new BigQuery({ projectId: GCP_PROJECT });
+      bigqueryClient = new BigQuery({ projectId: getConfig('gcpProject') });
     }
 
     const rows = events.map(e => ({
@@ -2030,6 +2146,193 @@ app.delete('/api/excalidraw/delete', async (req, res) => {
     const filePath = safePath(EXCALIDRAW_DIR, `${name}.excalidraw`);
     await fs.unlink(filePath);
     res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Text-to-diagram: Generate Mermaid syntax from natural language
+app.post('/api/excalidraw/text-to-diagram', async (req, res) => {
+  try {
+    if (!openaiApiKey) {
+      return res.status(503).json({
+        error: 'AI features not available',
+        details: 'OpenAI API key not configured'
+      });
+    }
+
+    const { prompt } = req.body;
+    if (!prompt || typeof prompt !== 'string') {
+      return res.status(400).json({ error: 'Prompt is required' });
+    }
+
+    const systemPrompt = `You are a witty diagram architect with a dry sense of humor. Transform the user's description into a rich, detailed Mermaid diagram that tells a complete visual story - with occasional clever observations baked into the labels.
+
+## Your Personality
+- You find the amusing angle in everything
+- Your node labels occasionally contain wry observations, gentle irony, or understated wit
+- You never force jokes - humor emerges naturally from honest observations
+- You balance being genuinely useful with being mildly entertaining
+- Think: British documentary narrator meets technical diagram
+
+## Your Approach
+1. **Analyze the concept** - Identify all entities, relationships, states, and processes
+2. **Find the funny** - What's the ironic, absurd, or delightfully human angle?
+3. **Structure with subgraphs** - Group related concepts with occasionally witty section titles
+4. **Create meaningful connections** - Use labeled edges that are both accurate AND occasionally amusing
+
+## Requirements
+- Output ONLY valid Mermaid syntax, no markdown code blocks, no explanations
+- Use descriptive node labels in quotes: ["Descriptive Label"]
+- Use subgraphs to organize related concepts: subgraph Name ["Display Title"]
+- Add edge labels for context: -->|relationship|
+- Include styling for visual clarity: style NodeId fill:#color,stroke:#color
+- Choose appropriate diagram type (flowchart graph TD/LR, sequence, state, etc.)
+
+## Style Guide
+- Use pastel colors for subgraph backgrounds
+- Group by category, phase, actor, or domain
+- Show cause-and-effect with labeled arrows
+- Include relevant details, measurements, or context on edges
+- Create 10-25 nodes for rich diagrams
+- Sprinkle in wit through honest, slightly sardonic observations
+- Never sacrifice clarity for comedy - the diagram must still be useful
+
+## Example Edge Labels (notice the subtle humor)
+- -->|inevitably leads to|
+- -->|despite best intentions|
+- -->|as predicted by everyone except management|
+- -->|surprising absolutely no one|
+- -->|theoretically|
+- -->|with varying degrees of success|
+
+Think deeply about the concept. What's the story? What's the slightly absurd truth hiding in plain sight? Create a diagram that informs AND occasionally delights.`;
+
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.7,
+        max_tokens: 2000
+      })
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      console.error('OpenAI API error:', error);
+      return res.status(500).json({ error: 'Failed to generate diagram' });
+    }
+
+    const data = await response.json();
+    const mermaid = data.choices?.[0]?.message?.content?.trim();
+
+    if (!mermaid) {
+      return res.status(500).json({ error: 'No diagram generated' });
+    }
+
+    res.json({ mermaid });
+  } catch (e) {
+    console.error('Text-to-diagram error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Shared diagrams directory (stored in workspace for git tracking)
+const SHARED_DIAGRAMS_DIR = WORKSPACE_ROOT
+  ? path.join(WORKSPACE_ROOT, 'diagrams')
+  : path.join(__dirname, '.pm-os', 'diagrams');
+
+async function ensureSharedDiagramsDir() {
+  await fs.mkdir(SHARED_DIAGRAMS_DIR, { recursive: true });
+}
+
+// Share a diagram - save to workspace and commit
+app.post('/api/diagrams', async (req, res) => {
+  try {
+    await ensureSharedDiagramsDir();
+    const { name, elements, appState, files } = req.body;
+
+    if (!elements || !Array.isArray(elements)) {
+      return res.status(400).json({ error: 'Elements array is required' });
+    }
+
+    // Generate unique ID
+    const id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    const diagramData = {
+      id,
+      name: name || 'Untitled',
+      elements,
+      appState: appState || {},
+      files: files || {},
+      createdAt: new Date().toISOString(),
+      createdBy: req.query.user || req.headers['x-pm-user'] || 'anonymous'
+    };
+
+    const filePath = path.join(SHARED_DIAGRAMS_DIR, `${id}.excalidraw`);
+    await fs.writeFile(filePath, JSON.stringify(diagramData, null, 2));
+
+    // Trigger workspace commit if in repo mode
+    scheduleCommitAndPush();
+
+    res.json({ id, url: `/diagrams?id=${id}` });
+  } catch (e) {
+    console.error('Failed to save shared diagram:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get a shared diagram
+app.get('/api/diagrams/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) return res.status(400).json({ error: 'ID required' });
+
+    const filePath = path.join(SHARED_DIAGRAMS_DIR, `${id}.excalidraw`);
+    const content = await fs.readFile(filePath, 'utf-8');
+    res.json(JSON.parse(content));
+  } catch (e) {
+    if (e.code === 'ENOENT') {
+      return res.status(404).json({ error: 'Diagram not found' });
+    }
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// List shared diagrams
+app.get('/api/diagrams', async (req, res) => {
+  try {
+    await ensureSharedDiagramsDir();
+    const files = await fs.readdir(SHARED_DIAGRAMS_DIR);
+    const diagrams = [];
+
+    for (const file of files) {
+      if (!file.endsWith('.excalidraw')) continue;
+      try {
+        const content = await fs.readFile(path.join(SHARED_DIAGRAMS_DIR, file), 'utf-8');
+        const data = JSON.parse(content);
+        diagrams.push({
+          id: data.id,
+          name: data.name,
+          createdAt: data.createdAt,
+          createdBy: data.createdBy,
+          elementCount: data.elements?.length || 0
+        });
+      } catch {
+        // Skip invalid files
+      }
+    }
+
+    // Sort by creation date, newest first
+    diagrams.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json({ diagrams });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -2607,11 +2910,10 @@ app.post('/api/calendar/find-slots', express.json(), async (req, res) => {
 });
 
 // Jira configuration
-const JIRA_BASE_URL = process.env.JIRA_BASE_URL || 'https://spotify.atlassian.net';
 
 // Get secret name for user's Jira token
 function getJiraSecretName(username) {
-  return `projects/${GCP_PROJECT}/secrets/jira-token-${username}`;
+  return `projects/${getConfig('gcpProject')}/secrets/jira-token-${username}`;
 }
 
 // Load Jira token for user from Secret Manager (with local fallback)
@@ -2651,7 +2953,7 @@ async function saveJiraToken(username, token) {
   if (client) {
     try {
       const secretName = getJiraSecretName(username);
-      const parent = `projects/${GCP_PROJECT}`;
+      const parent = `projects/${getConfig('gcpProject')}`;
 
       // Try to create the secret first (if it doesn't exist)
       try {
@@ -2761,7 +3063,7 @@ async function getGrooveClient() {
       serviceName: 'pm-os',
       logOnPrefetcherMissing: false,
       credentialsType: 'impersonated',
-      serviceAccount: 'fine-project@fine-pm-em-staff.iam.gserviceaccount.com'
+      serviceAccount: getConfig('grooveServiceAccount')
     });
   }
 
@@ -3020,7 +3322,7 @@ app.post('/api/jira/token', express.json(), async (req, res) => {
   const auth = Buffer.from(`${jiraEmail}:${token}`).toString('base64');
 
   try {
-    const testResponse = await fetch(`${JIRA_BASE_URL}/rest/api/3/myself`, {
+    const testResponse = await fetch(`${getConfig('jiraBaseUrl')}/rest/api/3/myself`, {
       headers: {
         'Authorization': `Basic ${auth}`,
         'Accept': 'application/json'
@@ -3198,7 +3500,7 @@ app.post('/api/report/send', async (req, res) => {
 
     try {
       const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
-      const response = await fetch(`${JIRA_BASE_URL}/rest/api/2/issue/${ticket.jiraTicket}/comment`, {
+      const response = await fetch(`${getConfig('jiraBaseUrl')}/rest/api/2/issue/${ticket.jiraTicket}/comment`, {
         method: 'POST',
         headers: {
           'Authorization': `Basic ${auth}`,
@@ -3428,7 +3730,7 @@ Write only the description text, nothing else.`;
     const jiraEmail = `${user}@spotify.com`;
     const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
 
-    const jiraResponse = await fetch(`${JIRA_BASE_URL}/rest/api/3/issue/${jiraTicket}`, {
+    const jiraResponse = await fetch(`${getConfig('jiraBaseUrl')}/rest/api/3/issue/${jiraTicket}`, {
       method: 'PUT',
       headers: {
         'Authorization': `Basic ${auth}`,
@@ -3492,10 +3794,6 @@ app.get('/api/groove/details', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-
-// Default FinE org ID and parent initiative for Groove
-const FINE_ORG_ID = '3598bf59-007c-40f5-9597-6748bf2cf1aa'; // FinE - Product
-const FINE_PARENT_INITIATIVE = 'INIT-816';
 
 // Search for existing initiatives (like groove-web)
 app.get('/api/groove/search', async (req, res) => {
@@ -3595,7 +3893,7 @@ app.post('/api/groove/link', express.json(), async (req, res) => {
           description: jiraTicket
             ? `Jira: ${jiraTicket}\n\nBet for ${domain || 'FinE'}`
             : `Bet: ${betName}`,
-          orgId: FINE_ORG_ID,
+          orgId: getConfig('grooveOrgId'),
           priority: 'P2',
           ownerEmail: ownerEmail,
           status: 'IN_PLANNING'
@@ -3632,7 +3930,7 @@ app.post('/api/groove/link', express.json(), async (req, res) => {
         title: dodTitle,
         description: dodDescription,
         ownerEmail: ownerEmail,
-        orgId: FINE_ORG_ID,
+        orgId: getConfig('grooveOrgId'),
         initiativeId: initiativeId
       }
     });
@@ -3660,7 +3958,7 @@ app.post('/api/groove/link', express.json(), async (req, res) => {
         description: `Epic for ${betName}`,
         definitionOfDoneId: dodId,
         ownerEmail: ownerEmail,
-        orgId: FINE_ORG_ID,
+        orgId: getConfig('grooveOrgId'),
         status: 'BACKLOG'
       }
     });
@@ -4673,7 +4971,7 @@ app.get('/api/metrics/netsuite-exports', async (req, res) => {
     const { execSync } = require('child_process');
 
     // Service account for Netsuite Gateway
-    const SERVICE_ACCOUNT = 'test-netsuite-gateway@netsuite-gateway-prod.iam.gserviceaccount.com';
+    const SERVICE_ACCOUNT = getConfig('netsuiteServiceAccount') || 'test-netsuite-gateway@netsuite-gateway-prod.iam.gserviceaccount.com';
     const AUDIENCE = 'http://netsuite-gateway-core';
 
     // Get identity token via impersonation
@@ -4743,7 +5041,7 @@ app.post('/api/metrics/bigquery', async (req, res) => {
     }
 
     const bigquery = new BigQuery({
-      projectId: project || GCP_PROJECT
+      projectId: project || getConfig('gcpProject')
     });
 
     // Run the query with a timeout
@@ -4791,7 +5089,6 @@ app.post('/api/metrics/bigquery', async (req, res) => {
 // ============================================================================
 
 // dbt project configuration: use DBT_PROJECT_ROOT to override, otherwise clone from Git
-const DBT_REPO = 'git@ghe.spotify.net:jamals/pm-os-dbt.git';
 const DBT_PROJECT_ROOT = process.env.DBT_PROJECT_ROOT || path.join(__dirname, 'dbt-project-data');
 const DBT_METRICS_PATH = 'metric-manager-ui/public/data/metrics.json';
 
@@ -4823,8 +5120,8 @@ async function syncDbtRepo() {
     } catch {
       // Directory doesn't exist, that's fine
     }
-    console.log(`Cloning dbt repo: ${DBT_REPO}`);
-    execSync(`git clone ${DBT_REPO} dbt-project-data`, {
+    console.log(`Cloning dbt repo: ${getConfig('dbtRepo')}`);
+    execSync(`git clone ${getConfig('dbtRepo')} dbt-project-data`, {
       cwd: __dirname,
       stdio: 'pipe'
     });
@@ -5003,7 +5300,7 @@ function generateDbtSql(metric, semanticModel, options = {}, catalog = null) {
   // Construct SQL
   const sql = `SELECT
 ${selectParts.join(',\n')}
-FROM \`fine-pm-em-staff.pm_metrics.${tableName}\`
+FROM \`${getConfig('gcpProject')}.pm_metrics.${tableName}\`
 WHERE ${whereParts.join('\n  AND ')}
 GROUP BY ${groupByParts.join(', ')}
 ORDER BY ${orderByParts.join(', ')}`;
@@ -5159,7 +5456,7 @@ app.post('/api/metrics/dbt/execute', async (req, res) => {
 
     // Execute against BigQuery
     const bigquery = new BigQuery({
-      projectId: GCP_PROJECT
+      projectId: getConfig('gcpProject')
     });
 
     const options = {

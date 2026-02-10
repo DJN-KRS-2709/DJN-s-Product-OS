@@ -204,6 +204,7 @@ function App() {
               <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
               <Route path="/settings" element={<SettingsPage currentUser={currentUser} />} />
               <Route path="/draw" element={<ExcalidrawPage />} />
+              <Route path="/diagrams" element={<ExcalidrawPage />} />
               <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
               <Route path="/domain/:domain/bet/:bet/*" element={<BetViewer refreshKey={refreshKey} />} />
               <Route path="/domain/:domain/*" element={<FolderBrowser refreshKey={refreshKey} />} />

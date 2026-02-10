@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
-import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film, Loader2 } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film, Loader2, X, Sparkles, Share2, Copy, Check, Link, ExternalLink } from 'lucide-react'
 import * as d3 from 'd3'
 import { encode } from 'modern-gif'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, horizontalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useLocalDraft } from '../hooks/useLocalDraft'
+import { useLocalDiagrams } from '../hooks/useLocalDiagrams'
 import '@excalidraw/excalidraw/index.css'
 
 // Dynamically import Excalidraw to prevent issues (uses browser APIs)
@@ -166,6 +167,89 @@ function normalizePathData(pathData) {
   return pathData.replace(/\s+/g, ' ').trim().toLowerCase()
 }
 
+// Sortable tab item for diagram tabs
+function SortableTabItem({ diagram, isActive, onSelect, onDelete, onRename, canDelete }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: diagram.id })
+  const [isEditing, setIsEditing] = useState(false)
+  const [editName, setEditName] = useState(diagram.name)
+  const inputRef = useRef(null)
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  }
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus()
+      inputRef.current.select()
+    }
+  }, [isEditing])
+
+  const handleDoubleClick = (e) => {
+    e.stopPropagation()
+    setIsEditing(true)
+    setEditName(diagram.name)
+  }
+
+  const handleBlur = () => {
+    setIsEditing(false)
+    if (editName.trim() && editName !== diagram.name) {
+      onRename(diagram.id, editName.trim())
+    }
+  }
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      handleBlur()
+    } else if (e.key === 'Escape') {
+      setIsEditing(false)
+      setEditName(diagram.name)
+    }
+  }
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`excalidraw-tab ${isActive ? 'active' : ''}`}
+      onClick={() => !isEditing && onSelect(diagram.id)}
+    >
+      <div className="tab-drag-handle" {...attributes} {...listeners}>
+        <GripVertical size={10} />
+      </div>
+      {isEditing ? (
+        <input
+          ref={inputRef}
+          className="tab-name-input"
+          value={editName}
+          onChange={(e) => setEditName(e.target.value)}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : (
+        <span className="tab-name" onDoubleClick={handleDoubleClick}>
+          {diagram.name}
+        </span>
+      )}
+      {canDelete && (
+        <button
+          className="tab-close"
+          onClick={(e) => {
+            e.stopPropagation()
+            onDelete(diagram.id)
+          }}
+          title="Close diagram"
+        >
+          <X size={12} />
+        </button>
+      )}
+    </div>
+  )
+}
+
 // Sortable phase item
 function SortablePhaseItem({ phase, index, isActive, onSelect, onDelete }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: phase.id })
@@ -213,8 +297,51 @@ function ExcalidrawPage() {
   const [showExportMenu, setShowExportMenu] = useState(false)
   const [excalidrawAPI, setExcalidrawAPI] = useState(null)
 
-  // Local draft persistence
-  const { data: draftData, isLoaded: isDraftLoaded, save: saveDraft } = useLocalDraft()
+  // Text-to-diagram state
+  const [showTextToDiagram, setShowTextToDiagram] = useState(false)
+  const [textPrompt, setTextPrompt] = useState('')
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [generateError, setGenerateError] = useState(null)
+  const [generatedMermaid, setGeneratedMermaid] = useState('')
+  const [mermaidPreviewSvg, setMermaidPreviewSvg] = useState(null)
+  const [conversationHistory, setConversationHistory] = useState([])
+  const [previewElements, setPreviewElements] = useState(null)
+  const [previewFiles, setPreviewFiles] = useState(null)
+  const mermaidDebounceRef = useRef(null)
+
+  // Share dialog state
+  const [showShareDialog, setShowShareDialog] = useState(false)
+  const [isSharing, setIsSharing] = useState(false)
+  const [shareUrl, setShareUrl] = useState(null)
+  const [shareCopied, setShareCopied] = useState(false)
+
+  // Shared diagram viewing state
+  const [searchParams, setSearchParams] = useSearchParams()
+  const sharedDiagramId = searchParams.get('id')
+  const [sharedDiagram, setSharedDiagram] = useState(null)
+  const [sharedDiagramLoading, setSharedDiagramLoading] = useState(false)
+  const [sharedDiagramError, setSharedDiagramError] = useState(null)
+
+  // Multi-diagram support with tabs
+  const {
+    isLoaded: isDraftLoaded,
+    activeDiagramId,
+    activeDiagram,
+    orderedDiagrams,
+    diagramCount,
+    saveDiagramContent,
+    createDiagram,
+    switchDiagram,
+    renameDiagram,
+    deleteDiagram,
+    reorderDiagrams,
+  } = useLocalDiagrams()
+
+  // Tab drag sensors
+  const tabSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  )
 
   const svgContainerRef = useRef(null)
   const animationRef = useRef(null)
@@ -235,20 +362,48 @@ function ExcalidrawPage() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(phases)) } catch {}
   }, [phases])
 
+  // Load shared diagram if URL has ?id= parameter
+  useEffect(() => {
+    if (!sharedDiagramId) {
+      setSharedDiagram(null)
+      return
+    }
+
+    setSharedDiagramLoading(true)
+    setSharedDiagramError(null)
+
+    fetch(`/api/diagrams/${sharedDiagramId}`)
+      .then(res => {
+        if (!res.ok) throw new Error('Diagram not found')
+        return res.json()
+      })
+      .then(data => {
+        setSharedDiagram(data)
+      })
+      .catch(err => {
+        console.error('Failed to load shared diagram:', err)
+        setSharedDiagramError(err.message)
+      })
+      .finally(() => {
+        setSharedDiagramLoading(false)
+      })
+  }, [sharedDiagramId])
+
   // Handle Excalidraw changes - persist to localStorage
   const handleExcalidrawChange = useCallback((elements, appState, files) => {
-    saveDraft({
-      elements,
-      appState: {
-        viewBackgroundColor: appState.viewBackgroundColor,
-        scrollX: appState.scrollX,
-        scrollY: appState.scrollY,
-        zoom: appState.zoom,
-        theme: appState.theme,
-      },
-      files,
-    })
-  }, [saveDraft])
+    saveDiagramContent(elements, appState, files)
+  }, [saveDiagramContent])
+
+  // Handle tab reordering
+  const handleTabDragEnd = useCallback((event) => {
+    const { active, over } = event
+    if (over && active.id !== over.id) {
+      const oldIndex = orderedDiagrams.findIndex(d => d.id === active.id)
+      const newIndex = orderedDiagrams.findIndex(d => d.id === over.id)
+      const newOrder = arrayMove(orderedDiagrams.map(d => d.id), oldIndex, newIndex)
+      reorderDiagrams(newOrder)
+    }
+  }, [orderedDiagrams, reorderDiagrams])
 
   // Add current drawing as animation phase
   const addCurrentAsPhase = useCallback(async () => {
@@ -767,8 +922,8 @@ render(0);
     }
   }, [phases, phaseDuration, isExporting, buildSVGFrame])
 
-  // Loading state
-  if (!isDraftLoaded) {
+  // Loading state for local diagrams
+  if (!isDraftLoaded && !sharedDiagramId) {
     return (
       <div className="excalidraw-page">
         <div className="excalidraw-loading">
@@ -779,8 +934,135 @@ render(0);
     )
   }
 
+  // Loading/error state for shared diagrams
+  if (sharedDiagramId && sharedDiagramLoading) {
+    return (
+      <div className="excalidraw-page">
+        <div className="excalidraw-loading">
+          <Loader2 className="spinner" size={24} />
+          <span>Loading shared diagram...</span>
+        </div>
+      </div>
+    )
+  }
+
+  if (sharedDiagramId && sharedDiagramError) {
+    return (
+      <div className="excalidraw-page">
+        <div className="excalidraw-loading">
+          <div className="shared-diagram-error">
+            <h3>Diagram not found</h3>
+            <p>This diagram may have been deleted or the link is invalid.</p>
+            <button
+              className="modal-btn primary"
+              onClick={() => setSearchParams({})}
+            >
+              Go to Editor
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Viewing a shared diagram
+  if (sharedDiagramId && sharedDiagram) {
+    return (
+      <div className="excalidraw-page">
+        <div className="shared-diagram-header">
+          <div className="shared-diagram-info">
+            <h3>{sharedDiagram.name}</h3>
+            <span className="shared-diagram-meta">
+              Shared by {sharedDiagram.createdBy} · {new Date(sharedDiagram.createdAt).toLocaleDateString()}
+            </span>
+          </div>
+          <div className="shared-diagram-actions">
+            <button
+              className="modal-btn secondary"
+              onClick={() => {
+                navigator.clipboard.writeText(window.location.href)
+                alert('Link copied to clipboard!')
+              }}
+            >
+              <Copy size={14} />
+              Copy Link
+            </button>
+            <button
+              className="modal-btn primary"
+              onClick={() => setSearchParams({})}
+            >
+              <ExternalLink size={14} />
+              Open Editor
+            </button>
+          </div>
+        </div>
+        <div className="excalidraw-main">
+          <Suspense fallback={
+            <div className="excalidraw-loading">
+              <Loader2 className="spinner" size={24} />
+              <span>Loading Excalidraw...</span>
+            </div>
+          }>
+            <Excalidraw
+              initialData={{
+                elements: sharedDiagram.elements,
+                appState: { ...sharedDiagram.appState, viewModeEnabled: true },
+                files: sharedDiagram.files,
+              }}
+              theme={theme}
+              viewModeEnabled={true}
+            />
+          </Suspense>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="excalidraw-page">
+      {/* Tab bar for multiple diagrams */}
+      <div className="excalidraw-tab-bar">
+        <DndContext sensors={tabSensors} collisionDetection={closestCenter} onDragEnd={handleTabDragEnd}>
+          <SortableContext items={orderedDiagrams.map(d => d.id)} strategy={horizontalListSortingStrategy}>
+            {orderedDiagrams.map((diagram) => (
+              <SortableTabItem
+                key={diagram.id}
+                diagram={diagram}
+                isActive={diagram.id === activeDiagramId}
+                onSelect={switchDiagram}
+                onDelete={deleteDiagram}
+                onRename={renameDiagram}
+                canDelete={diagramCount > 1}
+              />
+            ))}
+          </SortableContext>
+        </DndContext>
+        <button
+          className="excalidraw-tab-add"
+          onClick={() => createDiagram()}
+          title="New diagram"
+        >
+          <Plus size={14} />
+        </button>
+        <div className="excalidraw-tab-spacer" />
+        <button
+          className="excalidraw-toolbar-btn"
+          onClick={() => setShowTextToDiagram(true)}
+          title="Generate diagram from text"
+        >
+          <Sparkles size={14} />
+          <span>Generate</span>
+        </button>
+        <button
+          className="excalidraw-toolbar-btn"
+          onClick={() => setShowShareDialog(true)}
+          title="Share diagram"
+        >
+          <Share2 size={14} />
+          <span>Share</span>
+        </button>
+      </div>
+
       <div className={`excalidraw-main ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <Suspense fallback={
           <div className="excalidraw-loading">
@@ -788,18 +1070,25 @@ render(0);
             <span>Loading Excalidraw...</span>
           </div>
         }>
-          <Excalidraw
-            excalidrawAPI={(api) => setExcalidrawAPI(api)}
-            initialData={draftData}
-            onChange={handleExcalidrawChange}
-            theme={theme}
-            UIOptions={{
-              canvasActions: {
-                loadScene: true,
-                export: { saveFileToDisk: true },
-              },
-            }}
-          />
+          {activeDiagram && (
+            <Excalidraw
+              key={activeDiagramId}
+              excalidrawAPI={(api) => setExcalidrawAPI(api)}
+              initialData={{
+                elements: activeDiagram.elements,
+                appState: activeDiagram.appState,
+                files: activeDiagram.files,
+              }}
+              onChange={handleExcalidrawChange}
+              theme={theme}
+              UIOptions={{
+                canvasActions: {
+                  loadScene: true,
+                  export: { saveFileToDisk: true },
+                },
+              }}
+            />
+          )}
         </Suspense>
       </div>
 
@@ -895,6 +1184,337 @@ render(0);
           </div>
         </div>
       </div>
+
+      {/* Text-to-Diagram Panel */}
+      {showTextToDiagram && (
+        <div className="text-to-diagram-panel">
+          <div className="t2d-header">
+            <div className="t2d-tabs">
+              <span className="t2d-tab active">Text to diagram <span className="t2d-badge">AI</span></span>
+            </div>
+            <button
+              className="t2d-close"
+              onClick={() => {
+                setShowTextToDiagram(false)
+                setGeneratedMermaid('')
+                setMermaidPreviewSvg(null)
+                setConversationHistory([])
+                setTextPrompt('')
+                setPreviewElements(null)
+                setPreviewFiles(null)
+              }}
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="t2d-content">
+            {/* Left: Mermaid code */}
+            <div className="t2d-code-panel">
+              {conversationHistory.length === 0 && !generatedMermaid ? (
+                <div className="t2d-empty-state">
+                  <Sparkles size={32} />
+                  <h3>Describe your diagram</h3>
+                  <p>Tell me what you want to visualize and I'll generate a diagram for you.</p>
+                </div>
+              ) : (
+                <>
+                  <div className="t2d-conversation">
+                    {conversationHistory.map((msg, idx) => (
+                      <div key={idx} className={`t2d-message ${msg.role}`}>
+                        {msg.role === 'user' ? (
+                          <p>{msg.content}</p>
+                        ) : (
+                          <p>{msg.content}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {generatedMermaid && (
+                    <div className="t2d-mermaid-code">
+                      <div className="t2d-code-header">
+                        <span>Mermaid</span>
+                      </div>
+                      <textarea
+                        className="t2d-code-editor"
+                        value={generatedMermaid}
+                        onChange={(e) => {
+                          const newMermaid = e.target.value
+                          setGeneratedMermaid(newMermaid)
+                          // Debounced re-render preview on edit
+                          if (mermaidDebounceRef.current) {
+                            clearTimeout(mermaidDebounceRef.current)
+                          }
+                          mermaidDebounceRef.current = setTimeout(async () => {
+                            try {
+                              const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
+                                import('@excalidraw/mermaid-to-excalidraw'),
+                                import('@excalidraw/excalidraw')
+                              ])
+                              const { elements: skeletons, files } = await parseMermaidToExcalidraw(newMermaid, { fontSize: 16 })
+                              const elements = convertToExcalidrawElements(skeletons)
+                              setPreviewElements(elements)
+                              setPreviewFiles(files)
+                            } catch {
+                              // Ignore parse errors while typing
+                            }
+                          }, 500)
+                        }}
+                        spellCheck={false}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Right: Preview */}
+            <div className="t2d-preview-panel">
+              {previewElements && previewElements.length > 0 ? (
+                <Suspense fallback={<div className="t2d-preview-loading"><Loader2 className="spinner" size={24} /></div>}>
+                  <Excalidraw
+                    key={JSON.stringify(previewElements.map(e => e.id))}
+                    initialData={{ elements: previewElements, files: previewFiles }}
+                    viewModeEnabled={true}
+                    theme={theme}
+                    UIOptions={{ canvasActions: { export: false, loadScene: false } }}
+                  />
+                </Suspense>
+              ) : (
+                <div className="t2d-preview-empty">
+                  <p>Preview will appear here</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Input area */}
+          <div className="t2d-input-area">
+            <div className="t2d-input-container">
+              <input
+                type="text"
+                className="t2d-input"
+                placeholder={generatedMermaid ? "Continue refining your diagram..." : "Describe the diagram you want to create..."}
+                value={textPrompt}
+                onChange={(e) => setTextPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && textPrompt.trim() && !isGenerating) {
+                    e.preventDefault()
+                    document.getElementById('t2d-generate-btn')?.click()
+                  }
+                }}
+                disabled={isGenerating}
+              />
+              <button
+                id="t2d-generate-btn"
+                className="t2d-send-btn"
+                disabled={isGenerating || !textPrompt.trim()}
+                onClick={async () => {
+                  if (!textPrompt.trim()) return
+                  setIsGenerating(true)
+                  setGenerateError(null)
+
+                  // Add user message to history
+                  const userMessage = { role: 'user', content: textPrompt }
+                  setConversationHistory(prev => [...prev, userMessage])
+                  const currentPrompt = textPrompt
+                  setTextPrompt('')
+
+                  try {
+                    // Include conversation context for refinements
+                    const fullPrompt = generatedMermaid
+                      ? `Current Mermaid diagram:\n${generatedMermaid}\n\nUser request: ${currentPrompt}`
+                      : currentPrompt
+
+                    const response = await fetch('/api/excalidraw/text-to-diagram', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ prompt: fullPrompt }),
+                    })
+                    const data = await response.json()
+                    if (!response.ok) throw new Error(data.error || 'Generation failed')
+
+                    setGeneratedMermaid(data.mermaid)
+                    setConversationHistory(prev => [...prev, { role: 'assistant', content: 'Generated diagram updated.' }])
+
+                    // Parse and preview
+                    const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
+                      import('@excalidraw/mermaid-to-excalidraw'),
+                      import('@excalidraw/excalidraw')
+                    ])
+                    const { elements: skeletons, files } = await parseMermaidToExcalidraw(data.mermaid, { fontSize: 16 })
+                    const elements = convertToExcalidrawElements(skeletons)
+                    setPreviewElements(elements)
+                    setPreviewFiles(files)
+                  } catch (err) {
+                    console.error('Text-to-diagram failed:', err)
+                    setGenerateError(err.message)
+                    setConversationHistory(prev => [...prev, { role: 'assistant', content: `Error: ${err.message}` }])
+                  } finally {
+                    setIsGenerating(false)
+                  }
+                }}
+              >
+                {isGenerating ? <Loader2 className="spinner" size={18} /> : <Sparkles size={18} />}
+              </button>
+            </div>
+            {generateError && <div className="t2d-error">{generateError}</div>}
+          </div>
+
+          {/* Footer with Insert button */}
+          <div className="t2d-footer">
+            <button
+              className="modal-btn primary"
+              disabled={!previewElements || previewElements.length === 0}
+              onClick={() => {
+                if (excalidrawAPI && previewElements && previewElements.length > 0) {
+                  const existingElements = excalidrawAPI.getSceneElements()
+                  excalidrawAPI.updateScene({
+                    elements: [...existingElements, ...previewElements]
+                  })
+                  if (previewFiles) {
+                    excalidrawAPI.addFiles(Object.values(previewFiles))
+                  }
+                  // Close panel and reset
+                  setShowTextToDiagram(false)
+                  setGeneratedMermaid('')
+                  setMermaidPreviewSvg(null)
+                  setConversationHistory([])
+                  setTextPrompt('')
+                  setPreviewElements(null)
+                  setPreviewFiles(null)
+                }
+              }}
+            >
+              Insert <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Share Dialog */}
+      {showShareDialog && (
+        <div className="excalidraw-modal-overlay" onClick={() => !isSharing && setShowShareDialog(false)}>
+          <div className="excalidraw-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3><Share2 size={18} /> Share Diagram</h3>
+              <button
+                className="modal-close"
+                onClick={() => {
+                  setShowShareDialog(false)
+                  setShareUrl(null)
+                  setShareCopied(false)
+                }}
+                disabled={isSharing}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              {!shareUrl ? (
+                <>
+                  <p className="modal-description">
+                    Create a shareable link to this diagram. Anyone with the link can view it.
+                  </p>
+                  <div className="share-diagram-info">
+                    <strong>{activeDiagram?.name || 'Untitled'}</strong>
+                    <span>{activeDiagram?.elements?.length || 0} elements</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="modal-description">
+                    Your diagram has been shared. Copy the link below:
+                  </p>
+                  <div className="share-url-container">
+                    <input
+                      type="text"
+                      className="share-url-input"
+                      value={shareUrl}
+                      readOnly
+                      onClick={(e) => e.target.select()}
+                    />
+                    <button
+                      className="share-copy-btn"
+                      onClick={() => {
+                        navigator.clipboard.writeText(shareUrl)
+                        setShareCopied(true)
+                        setTimeout(() => setShareCopied(false), 2000)
+                      }}
+                    >
+                      {shareCopied ? <Check size={16} /> : <Copy size={16} />}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="modal-footer">
+              {!shareUrl ? (
+                <>
+                  <button
+                    className="modal-btn secondary"
+                    onClick={() => setShowShareDialog(false)}
+                    disabled={isSharing}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="modal-btn primary"
+                    onClick={async () => {
+                      if (!activeDiagram) return
+                      setIsSharing(true)
+                      try {
+                        const response = await fetch('/api/diagrams', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            name: activeDiagram.name,
+                            elements: activeDiagram.elements,
+                            appState: activeDiagram.appState,
+                            files: activeDiagram.files,
+                          }),
+                        })
+                        const data = await response.json()
+                        if (!response.ok) throw new Error(data.error || 'Failed to share')
+                        setShareUrl(`${window.location.origin}/diagrams?id=${data.id}`)
+                      } catch (err) {
+                        console.error('Share failed:', err)
+                        alert('Failed to share diagram: ' + err.message)
+                      } finally {
+                        setIsSharing(false)
+                      }
+                    }}
+                    disabled={isSharing}
+                  >
+                    {isSharing ? (
+                      <>
+                        <Loader2 className="spinner" size={14} />
+                        Sharing...
+                      </>
+                    ) : (
+                      <>
+                        <Link size={14} />
+                        Create Link
+                      </>
+                    )}
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="modal-btn primary"
+                  onClick={() => {
+                    setShowShareDialog(false)
+                    setShareUrl(null)
+                    setShareCopied(false)
+                  }}
+                >
+                  Done
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
