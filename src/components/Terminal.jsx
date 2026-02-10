@@ -70,12 +70,14 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
     terminal.open(containerRef.current)
     terminalRef.current = terminal
 
-    // Fit after a short delay to ensure container has dimensions
-    setTimeout(() => {
+    // Fit after container has dimensions - multiple attempts for reliability
+    const fitTerminal = () => {
       if (fitAddon && containerRef.current) {
-        fitAddon.fit()
+        try { fitAddon.fit() } catch {}
       }
-    }, 50)
+    }
+    setTimeout(fitTerminal, 50)
+    setTimeout(fitTerminal, 200)
 
     // Handle input - send to WebSocket
     terminal.onData((data) => {

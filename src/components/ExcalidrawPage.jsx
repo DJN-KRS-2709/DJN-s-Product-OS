@@ -1,10 +1,17 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
+import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film, Loader2 } from 'lucide-react'
 import * as d3 from 'd3'
 import { encode } from 'modern-gif'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { useLocalDraft } from '../hooks/useLocalDraft'
+import '@excalidraw/excalidraw/index.css'
+
+// Dynamically import Excalidraw to prevent issues (uses browser APIs)
+const Excalidraw = lazy(() =>
+  import('@excalidraw/excalidraw').then(mod => ({ default: mod.Excalidraw }))
+)
 
 const STORAGE_KEY = 'pm-os-excalidraw-animator-phases'
 const generateId = () => `phase-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
@@ -204,6 +211,10 @@ function ExcalidrawPage() {
   const [isExporting, setIsExporting] = useState(false)
   const [phaseDuration, setPhaseDuration] = useState(1500)
   const [showExportMenu, setShowExportMenu] = useState(false)
+  const [excalidrawAPI, setExcalidrawAPI] = useState(null)
+
+  // Local draft persistence
+  const { data: draftData, isLoaded: isDraftLoaded, save: saveDraft } = useLocalDraft()
 
   const svgContainerRef = useRef(null)
   const animationRef = useRef(null)
@@ -223,6 +234,49 @@ function ExcalidrawPage() {
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(phases)) } catch {}
   }, [phases])
+
+  // Handle Excalidraw changes - persist to localStorage
+  const handleExcalidrawChange = useCallback((elements, appState, files) => {
+    saveDraft({
+      elements,
+      appState: {
+        viewBackgroundColor: appState.viewBackgroundColor,
+        scrollX: appState.scrollX,
+        scrollY: appState.scrollY,
+        zoom: appState.zoom,
+        theme: appState.theme,
+      },
+      files,
+    })
+  }, [saveDraft])
+
+  // Add current drawing as animation phase
+  const addCurrentAsPhase = useCallback(async () => {
+    if (!excalidrawAPI) return
+    try {
+      const elements = excalidrawAPI.getSceneElements()
+      if (elements.length === 0) {
+        alert('No elements to add. Draw something first!')
+        return
+      }
+      // Export to SVG
+      const svg = await excalidrawAPI.exportToSvg({
+        elements,
+        appState: { exportBackground: true },
+      })
+      const svgString = new XMLSerializer().serializeToString(svg)
+      const thumbnail = generateThumbnail(svgString)
+      setPhases(prev => [...prev, {
+        id: generateId(),
+        label: `Phase ${prev.length + 1}`,
+        svgContent: svgString,
+        thumbnail
+      }])
+    } catch (err) {
+      console.error('Failed to add phase:', err)
+      alert('Failed to add phase: ' + err.message)
+    }
+  }, [excalidrawAPI])
 
   // Watch for theme changes
   useEffect(() => {
@@ -713,17 +767,40 @@ render(0);
     }
   }, [phases, phaseDuration, isExporting, buildSVGFrame])
 
-  const excalidrawUrl = `https://excalidraw.com${theme === 'dark' ? '#theme=dark' : ''}`
+  // Loading state
+  if (!isDraftLoaded) {
+    return (
+      <div className="excalidraw-page">
+        <div className="excalidraw-loading">
+          <Loader2 className="spinner" size={24} />
+          <span>Loading editor...</span>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="excalidraw-page">
       <div className={`excalidraw-main ${sidebarOpen ? 'sidebar-open' : ''}`}>
-        <iframe
-          src={excalidrawUrl}
-          title="Excalidraw"
-          style={{ width: '100%', height: '100%', border: 'none' }}
-          allow="clipboard-read; clipboard-write"
-        />
+        <Suspense fallback={
+          <div className="excalidraw-loading">
+            <Loader2 className="spinner" size={24} />
+            <span>Loading Excalidraw...</span>
+          </div>
+        }>
+          <Excalidraw
+            excalidrawAPI={(api) => setExcalidrawAPI(api)}
+            initialData={draftData}
+            onChange={handleExcalidrawChange}
+            theme={theme}
+            UIOptions={{
+              canvasActions: {
+                loadScene: true,
+                export: { saveFileToDisk: true },
+              },
+            }}
+          />
+        </Suspense>
       </div>
 
       {/* Sidebar toggle */}
@@ -747,7 +824,7 @@ render(0);
         <div className="animator-sidebar-content">
           <div className="animator-header">
             <h3>Animator</h3>
-            <button className="add-phase-btn" onClick={addPhaseFromClipboard} title="Add phase from clipboard">
+            <button className="add-phase-btn" onClick={addCurrentAsPhase} title="Capture current drawing as phase">
               <Plus size={14} /> Add Phase
             </button>
           </div>
@@ -757,7 +834,7 @@ render(0);
             {phases.length === 0 ? (
               <div className="no-phases">
                 <p>No phases yet</p>
-                <p className="hint">Copy SVG from Excalidraw (Ctrl+C) then click "Add Phase"</p>
+                <p className="hint">Draw something, then click "Add Phase" to capture it</p>
               </div>
             ) : (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
