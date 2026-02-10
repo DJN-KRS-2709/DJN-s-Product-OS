@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { BarChart3, RefreshCw, AlertCircle, Loader2, Play, Table, TrendingUp, TrendingDown, Target, ChevronDown, ChevronUp, Search, Download, Image } from 'lucide-react'
+import { BarChart3, RefreshCw, AlertCircle, Loader2, Play, Table, TrendingUp, TrendingDown, Target, ChevronDown, ChevronUp, Search, Download, Image, Star } from 'lucide-react'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 
 function MetricsPage() {
@@ -8,6 +8,20 @@ function MetricsPage() {
   const [error, setError] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [previews, setPreviews] = useState({})
+  const [favorites, setFavorites] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('pm-os-favorite-metrics') || '[]') } catch { return [] }
+  })
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false)
+
+  const toggleFavorite = (metricName) => {
+    setFavorites(prev => {
+      const next = prev.includes(metricName)
+        ? prev.filter(n => n !== metricName)
+        : [...prev, metricName]
+      try { localStorage.setItem('pm-os-favorite-metrics', JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
 
   useEffect(() => {
     loadCatalog()
@@ -87,16 +101,23 @@ function MetricsPage() {
 
   const allMetrics = catalog?.metrics || []
 
-  // Filter by search query
-  const filteredMetrics = allMetrics.filter(m => {
-    if (!searchQuery) return true
-    const query = searchQuery.toLowerCase()
-    return (
-      m.name.toLowerCase().includes(query) ||
-      (m.label && m.label.toLowerCase().includes(query)) ||
-      (m.description && m.description.toLowerCase().includes(query))
-    )
-  })
+  // Filter by favorites and search query, sort favorites to top
+  const filteredMetrics = allMetrics
+    .filter(m => {
+      if (showFavoritesOnly && !favorites.includes(m.name)) return false
+      if (!searchQuery) return true
+      const query = searchQuery.toLowerCase()
+      return (
+        m.name.toLowerCase().includes(query) ||
+        (m.label && m.label.toLowerCase().includes(query)) ||
+        (m.description && m.description.toLowerCase().includes(query))
+      )
+    })
+    .sort((a, b) => {
+      const aFav = favorites.includes(a.name) ? 0 : 1
+      const bFav = favorites.includes(b.name) ? 0 : 1
+      return aFav - bFav
+    })
 
   return (
     <div className="metrics-page">
@@ -126,6 +147,13 @@ function MetricsPage() {
               onChange={e => setSearchQuery(e.target.value)}
             />
           </div>
+          <button
+            className={`metrics-favorite-filter${showFavoritesOnly ? ' active' : ''}`}
+            onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+          >
+            <Star size={16} />
+            Favorites{favorites.length > 0 ? ` (${favorites.length})` : ''}
+          </button>
           <button className="metrics-refresh" onClick={loadCatalog}>
             <RefreshCw size={16} />
             Refresh
@@ -139,6 +167,8 @@ function MetricsPage() {
             key={metric.name}
             metric={metric}
             preview={previews[metric.name]}
+            isFavorite={favorites.includes(metric.name)}
+            onToggleFavorite={toggleFavorite}
           />
         ))}
         {filteredMetrics.length === 0 && (
@@ -151,7 +181,7 @@ function MetricsPage() {
   )
 }
 
-function MetricCard({ metric, preview }) {
+function MetricCard({ metric, preview, isFavorite, onToggleFavorite }) {
   const [expanded, setExpanded] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -517,6 +547,13 @@ function MetricCard({ metric, preview }) {
   return (
     <div className={`metric-card ${expanded ? 'expanded' : ''} ${isDerived ? 'derived' : ''}`}>
       <div className="metric-card-header" onClick={() => setExpanded(!expanded)}>
+        <button
+          className={`metric-favorite-btn${isFavorite ? ' active' : ''}`}
+          onClick={(e) => { e.stopPropagation(); onToggleFavorite(metric.name) }}
+          title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+        >
+          <Star size={16} fill={isFavorite ? 'currentColor' : 'none'} />
+        </button>
         <div className="metric-card-icon">
           <Target size={18} />
         </div>
@@ -1150,6 +1187,51 @@ const styles = `
 .pivot-table .pivot-value {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.metric-favorite-btn {
+  background: none;
+  border: none;
+  color: var(--text-tertiary, #999);
+  padding: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+
+.metric-favorite-btn:hover {
+  color: #f5a623;
+}
+
+.metric-favorite-btn.active {
+  color: #f5a623;
+}
+
+.metrics-favorite-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--bg-secondary, #f5f5f5);
+  border: 1px solid var(--border-color, #e0e0e0);
+  border-radius: 6px;
+  color: var(--text-secondary, #666);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.metrics-favorite-filter:hover {
+  background: var(--bg-hover, #eaeaea);
+  color: var(--text-primary, #1a1a1a);
+}
+
+.metrics-favorite-filter.active {
+  background: rgba(245, 166, 35, 0.1);
+  border-color: #f5a623;
+  color: #f5a623;
 }
 
 .spin {
