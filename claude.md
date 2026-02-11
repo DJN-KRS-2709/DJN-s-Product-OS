@@ -710,24 +710,22 @@ Each domain in `domains/` should follow this structure:
 
 ```
 domains/[domain-name]/
-└── 01_active_bets/          # Timeboxed learning bets
-    └── [bet-name]/          # Individual bet subdirectories
-        ├── decision_log.md
-        ├── evidence.md
-        ├── hypothesis.md
-        ├── prd.md
-        ├── problem_frame.md
-        └── status.md
+└── [bet-name]/              # Individual bet subdirectories (directly under domain)
+    ├── decision_log.md
+    ├── evidence.md
+    ├── hypothesis.md
+    ├── prd.md
+    ├── problem_frame.md
+    └── status.md
 ```
 
 ### When Scaffolding a New Domain
 
-1. **Create the domain directory** with the `01_active_bets/` subdirectory
-2. **If migrating existing bet files**: Move them into `01_active_bets/[bet-name]/` subdirectories
+1. **Create the domain directory** under `domains/[domain-name]/`
 
 ### When Scaffolding a New Bet Within a Domain
 
-1. **Create a subdirectory** in `01_active_bets/[bet-name]/`
+1. **Create a subdirectory** under `domains/[domain-name]/[bet-name]/`
 2. **Create all 6 standard bet files** with templates:
    - `hypothesis.md` - Core hypothesis with assumptions, expected outcomes, disproof conditions, testability
    - `problem_frame.md` - Problem statement, current/desired state, constraints, open questions
@@ -1163,7 +1161,7 @@ snow deploy -n "<bet-name>" -b "<path-to-bet-directory>" --no-build -y
 
 **Example:**
 ```bash
-snow deploy -n "self-serve-adjustments" -b "/Users/jamals/workspace/domains/adjustments/01_active_bets/self-serve adjustments" --no-build -y
+snow deploy -n "self-serve-adjustments" -b "/Users/jamals/workspace/domains/adjustments/self-serve adjustments" --no-build -y
 ```
 
 **Result:** `https://snow.spotify.net/s/self-serve-adjustments`
@@ -1185,4 +1183,4 @@ The bet directory should contain an `index.html` that:
 2. Fetches and renders markdown using marked.js
 3. Shows key metrics and external links (Jira, Groove)
 
-See `domains/adjustments/01_active_bets/self-serve adjustments/index.html` as a reference implementation.
+See `domains/adjustments/self-serve adjustments/index.html` as a reference implementation.

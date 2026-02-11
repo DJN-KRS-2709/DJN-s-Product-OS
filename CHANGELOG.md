@@ -1,5 +1,59 @@
 # Changelog
 
+## v1.1.3 (2026-02-11)
+
+### ✨ Features
+
+- **dbt:** implement non-blocking startup for metrics sync (f2afead)
+- **report:** add skeleton loading animations for Jira page (b33da3f)
+- **ui:** terminal focus mode, Jira updates fixes, and UX improvements (4eeff60)
+- **analytics:** migrate endpoints to query BigQuery with fallback to local JSON (5142535)
+- **okrs:** add OKRs tab with key results, proxy metrics, and bet linking (1e4b781)
+- **excalidraw:** add wireframe-to-code toolbar, streaming results, and library persistence (29f4aa6)
+- **api:** add wireframe-to-code streaming, refinement endpoint, and library persistence (289c25a)
+- **metrics:** enhance metrics page with additional features (2e1554c)
+- **settings:** add settings page with configuration options (d87f845)
+- **excalidraw:** add tabs, text-to-diagram, and sharing (f3e59c8)
+- **excalidraw:** integrate native Excalidraw component (985baa6)
+- **metrics:** add favorites for metrics with filter toggle (3ac11e7)
+- **undo:** add undo functionality for AI text refinements (6c56f96)
+- **diagrams:** embed Backstage Excalidraw instead of excalidraw.com (3e19c68)
+
+### 🐛 Bug Fixes
+
+- **folder-browser:** handle 404 responses gracefully and improve error handling (65a7d59)
+- **jira:** add timeout to Secret Manager call for Jira token loading (ac2c009)
+- **terminal:** improve terminal component handling (b481782)
+- pre-launch security hardening and demo data cleanup (0cb373f)
+- **ui:** terminal panel layout and add landing link to demo banner (b13c62e)
+- **ui:** terminal panel layout and add landing site link to update banner (87318c9)
+- **slack:** add error handling to auth status endpoint (7728af7)
+
+### ⚡ Performance
+
+- **calendar:** add response caching and timeout to calendar/today endpoint (e4d05c5)
+
+### ♻️ Refactoring
+
+- **diagrams:** simplify text-to-diagram prompts for cleaner results (96faf74)
+- **nav:** replace Goals with OKRs tab and restructure sidebar (330ba05)
+
+### 📚 Documentation
+
+- changelog for v1.1.2 (2b46a0a)
+
+### ✅ Tests
+
+- skip flaky terminal interaction tests (ba7e5a4)
+- update test suite with global setup/teardown and modernized specs (105e4b4)
+
+### 🔨 Chores
+
+- update env example, gitignore, and project instructions (64b5829)
+- bump version to 1.1.3 (d34bf6a)
+- remove Synka and Workbench links from sidebar (961913b)
+- bump version to 1.1.2 (18ae6ba)
+
 ## v1.1.3 (2026-02-09)
 
 ### 🐛 Bug Fixes

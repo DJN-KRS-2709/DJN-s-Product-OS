@@ -144,7 +144,9 @@ async function syncWorkspaceRepo() {
 
 // Path safety helper - prevents directory traversal
 function safePath(root, userPath) {
-  const resolved = path.resolve(root, userPath);
+  // Strip leading slash so path.resolve treats it as relative to root
+  const cleanPath = userPath.replace(/^\/+/, '');
+  const resolved = path.resolve(root, cleanPath);
   if (!resolved.startsWith(path.resolve(root))) {
     throw Object.assign(new Error('Access denied'), { status: 403 });
   }
@@ -1252,39 +1254,34 @@ async function buildStructure() {
         })
       );
 
-      // Process folders and collect bet promises
-      const betPromises = [];
-      for (const { item, itemPath, isDir } of itemStats) {
-        if (isDir) {
-          domainData.folders.push({ name: item, path: `/domains/${domain}/${item}` });
+      // First pass: identify which directories are bets (contain status.md)
+      const betCheckPromises = [];
 
-          if (item === '01_active_bets') {
-            betPromises.push(
-              fs.readdir(itemPath).then(async (bets) => {
-                const betStats = await Promise.all(
-                  bets.map(async (bet) => {
-                    const betPath = path.join(itemPath, bet);
-                    try {
-                      const stat = await fs.stat(betPath);
-                      return { bet, isDir: stat.isDirectory() };
-                    } catch {
-                      return { bet, isDir: false };
-                    }
-                  })
-                );
-                return betStats.filter(b => b.isDir).map(b => ({
-                  name: b.bet,
-                  path: `/domains/${domain}/01_active_bets/${b.bet}`
-                }));
-              }).catch(() => [])
-            );
+      for (const { item, itemPath, isDir } of itemStats) {
+        if (!isDir || item.startsWith('.') || item.startsWith('_') || item === '01_active_bets') {
+          continue;
+        }
+        const statusPath = path.join(itemPath, 'status.md');
+        betCheckPromises.push(
+          fs.access(statusPath).then(() => ({ item, isBet: true })).catch(() => ({ item, isBet: false }))
+        );
+      }
+
+      const betChecks = await Promise.all(betCheckPromises);
+      const betNames = new Set(betChecks.filter(b => b.isBet).map(b => b.item));
+
+      // Second pass: build folders list (non-bet directories) and bets list
+      for (const { item, itemPath, isDir } of itemStats) {
+        if (isDir && !item.startsWith('.') && !item.startsWith('_') && item !== '01_active_bets') {
+          if (betNames.has(item)) {
+            // This is a bet
+            domainData.activeBets.push({ name: item, path: `/domains/${domain}/${item}` });
+          } else {
+            // This is a regular folder
+            domainData.folders.push({ name: item, path: `/domains/${domain}/${item}` });
           }
         }
       }
-
-      // Wait for all bets to resolve
-      const betResults = await Promise.all(betPromises);
-      domainData.activeBets = betResults.flat();
 
       return domainData;
     });
@@ -1401,32 +1398,43 @@ app.get('/api/bets', async (req, res) => {
 
     // Process all domains in parallel
     const domainBetPromises = domains.map(async (domain) => {
-      const betsPath = path.join(domainsPath, domain, '01_active_bets');
+      const domainPath = path.join(domainsPath, domain);
       try {
-        const betDirs = await fs.readdir(betsPath);
+        const items = await fs.readdir(domainPath);
 
-        // Process all bets in this domain in parallel
-        const betPromises = betDirs.map(async (betDir) => {
-          const betPath = path.join(betsPath, betDir);
+        // Filter to only directories that contain status.md (bets)
+        const betPromises = items.map(async (itemDir) => {
+          const itemPath = path.join(domainPath, itemDir);
           try {
-            const stat = await fs.stat(betPath);
+            const stat = await fs.stat(itemPath);
             if (!stat.isDirectory()) return null;
 
+            // Skip special folders
+            if (itemDir.startsWith('.') || itemDir.startsWith('_')) return null;
+
+            // Check if this is a bet (contains status.md)
+            const statusPath = path.join(itemPath, 'status.md');
+            try {
+              await fs.access(statusPath);
+            } catch {
+              return null; // Not a bet
+            }
+
             const bet = {
-              name: betDir,
+              name: itemDir,
               domain,
-              path: `/domains/${domain}/01_active_bets/${betDir}`,
+              path: `/domains/${domain}/${itemDir}`,
               files: {},
               priority: Infinity
             };
 
             // Read all .md files in parallel
-            const files = await fs.readdir(betPath);
+            const files = await fs.readdir(itemPath);
             const mdFiles = files.filter(f => f.endsWith('.md'));
             const fileContents = await Promise.all(
               mdFiles.map(async (file) => {
                 try {
-                  const content = await fs.readFile(path.join(betPath, file), 'utf-8');
+                  const content = await fs.readFile(path.join(itemPath, file), 'utf-8');
                   return { file, content };
                 } catch {
                   return null;
@@ -1498,12 +1506,156 @@ app.post('/api/bets/priorities', async (req, res) => {
   }
 });
 
+// Get recently completed epics from Groove and Jira (shipped features)
+app.get('/api/recent-wins', async (req, res) => {
+  try {
+    const wins = [];
+
+    // Query Groove for recently completed epics (status DONE) from Vivaldi and The Oracles
+    try {
+      // Hardcode three featured epics as requested
+      const featuredEpicIds = ['EPIC-43934', 'EPIC-57934', 'EPIC-45068'];
+
+      // Fetch all three epics in parallel
+      const epicPromises = featuredEpicIds.map(epicId =>
+        queryGroove(`
+          query GetEpic($id: String!) {
+            epic(id: $id) {
+              id
+              title
+              status
+              dueDate
+              startDate
+              org {
+                id
+                name
+              }
+              definitionOfDone {
+                id
+                title
+              }
+              jiraIssueKey
+            }
+          }
+        `, { id: epicId }).catch(err => {
+          console.error(`Failed to fetch epic ${epicId}:`, err.message);
+          return null;
+        })
+      );
+
+      const epicResults = await Promise.all(epicPromises);
+
+      epicResults.forEach(epicData => {
+        if (epicData?.data?.epic) {
+          const epic = epicData.data.epic;
+          // Include if has parent DoD
+          if (epic.definitionOfDone?.id) {
+            const dodTitle = epic.definitionOfDone?.title || '';
+            const domainMatch = dodTitle.match(/^\[([^\]]+)\]:/);
+            const domain = domainMatch ? domainMatch[1] : 'Platform';
+            const dateStr = epic.dueDate ? epic.dueDate.split('T')[0] : new Date().toISOString().split('T')[0];
+
+            wins.push({
+              name: epic.title,
+              domain,
+              milestone: epic.title,
+              targetDate: dateStr,
+              type: 'epic',
+              jiraTicket: epic.jiraIssueKey,
+              completed: epic.status === 'DONE',
+              status: epic.status,
+              source: 'groove'
+            });
+          }
+        }
+      });
+
+      // Sort by date (most recent first)
+      wins.sort((a, b) => {
+        const aDate = new Date(a.targetDate || 0);
+        const bDate = new Date(b.targetDate || 0);
+        return bDate - aDate;
+      });
+    } catch (err) {
+      console.error('Failed to fetch Groove epics:', err.message);
+      // Continue to Jira fallback
+    }
+
+    // If we don't have enough wins from Groove, try Jira
+    if (wins.length < 5) {
+      try {
+        // Query Jira for recently resolved epics in FTI project
+        // Try to use default service account if no user token available
+        const user = req.query.user;
+        let jiraToken = user ? await loadJiraToken(user) : null;
+
+        // If no user token, we might still have service auth available
+        if (!jiraToken && process.env.JIRA_SERVICE_TOKEN) {
+          jiraToken = process.env.JIRA_SERVICE_TOKEN;
+        }
+
+        if (jiraToken) {
+          const jiraEmail = user ? `${user}@spotify.com` : process.env.JIRA_SERVICE_EMAIL || 'pm-os@spotify.com';
+          const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+
+          // Query for resolved/done epics in the last 90 days
+          const jqlQuery = 'project=FTI AND type=Epic AND status=Done AND updated >= -90d ORDER BY updated DESC';
+          const jiraResponse = await fetch(
+            `${getConfig('jiraBaseUrl')}/rest/api/3/search?jql=${encodeURIComponent(jqlQuery)}&maxResults=20&fields=summary,updated`,
+            {
+              headers: {
+                'Authorization': `Basic ${auth}`,
+                'Accept': 'application/json'
+              }
+            }
+          );
+
+          if (jiraResponse.ok) {
+            const jiraData = await jiraResponse.json();
+            jiraData.issues?.forEach(issue => {
+              // Don't duplicate if already from Groove
+              if (!wins.some(w => w.jiraTicket === issue.key)) {
+                wins.push({
+                  name: issue.fields.summary,
+                  domain: 'FinE',
+                  milestone: issue.fields.summary,
+                  targetDate: issue.fields.updated ? issue.fields.updated.split('T')[0] : new Date().toISOString().split('T')[0],
+                  type: 'epic',
+                  jiraTicket: issue.key,
+                  completed: true,
+                  source: 'jira'
+                });
+              }
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch Jira epics:', err.message);
+        // Continue with whatever we have
+      }
+    }
+
+    // Sort by date (most recent first)
+    wins.sort((a, b) => {
+      const dateA = new Date(a.targetDate).getTime() || 0;
+      const dateB = new Date(b.targetDate).getTime() || 0;
+      return dateB - dateA;
+    });
+
+    // Return top 5 wins
+    res.json(wins.slice(0, 5));
+  } catch (error) {
+    console.error('Recent wins error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Update bet goal link
 app.post('/api/bets/goal', async (req, res) => {
   try {
     const { domain, bet, goalId } = req.body; // goalId: null to unlink
 
-    const statusPath = path.join(WORKSPACE_ROOT, 'domains', domain, '01_active_bets', bet, 'status.md');
+    const statusPath = path.join(WORKSPACE_ROOT, 'domains', domain, bet, 'status.md');
 
     let content = '';
     try {
@@ -2515,7 +2667,7 @@ app.post('/api/excalidraw/bet-to-diagram', async (req, res) => {
     }
 
     // Read bet files
-    const betPath = path.join(WORKSPACE_ROOT, 'domains', domain, '01_active_bets', bet);
+    const betPath = path.join(WORKSPACE_ROOT, 'domains', domain, bet);
 
     // Read selected files
     const fileContents = {};
@@ -4103,38 +4255,46 @@ app.get('/api/report/preview', async (req, res) => {
     const domains = await fs.readdir(domainsPath);
 
     for (const domain of domains) {
-      const betsPath = path.join(domainsPath, domain, '01_active_bets');
+      const domainPath = path.join(domainsPath, domain);
       try {
-        const betDirs = await fs.readdir(betsPath);
-        for (const betDir of betDirs) {
-          const statusPath = path.join(betsPath, betDir, 'status.md');
+        const items = await fs.readdir(domainPath);
+        for (const itemDir of items) {
+          const itemPath = path.join(domainPath, itemDir);
+          const stat = await fs.stat(itemPath);
+
+          // Skip if not a directory or is a special folder
+          if (!stat.isDirectory() || itemDir.startsWith('.') || itemDir.startsWith('_')) {
+            continue;
+          }
+
+          const statusPath = path.join(itemPath, 'status.md');
           try {
             const content = await fs.readFile(statusPath, 'utf-8');
             const jiraTicket = extractJiraTicket(content);
             const validJiraTicket = jiraTicket && jiraTicket !== 'FTI-XXX' ? jiraTicket : null;
 
             // Include all active bets, even those without Jira tickets
-            const updateText = generateJiraUpdateText(betDir, content);
+            const updateText = generateJiraUpdateText(itemDir, content);
             const grooveInitiative = extractGrooveInitiative(content);
             const grooveDoD = extractGrooveDoD(content);
             const grooveEpic = extractGrooveEpic(content);
             reports.push({
-              id: `${domain}-${betDir}`,
-              bet: betDir,
+              id: `${domain}-${itemDir}`,
+              bet: itemDir,
               domain,
               jiraTicket: validJiraTicket,
               grooveInitiative,
               grooveDoD,
               grooveEpic,
               updateText,
-              statusPath: `/domains/${domain}/01_active_bets/${betDir}/status.md`
+              statusPath: `/domains/${domain}/${itemDir}/status.md`
             });
           } catch (e) {
-            // No status.md file
+            // No status.md file, not a bet
           }
         }
       } catch (e) {
-        // No active bets in this domain
+        // Domain doesn't exist or can't be read
       }
     }
 
@@ -5170,7 +5330,7 @@ app.post('/api/slack/regenerate-update', async (req, res) => {
 
   try {
     // Read bet files to get context
-    const betPath = `domains/${domain}/01_active_bets/${bet}`;
+    const betPath = `domains/${domain}/${bet}`;
 
     const safeReadFile = async (filePath) => {
       try {
@@ -6217,6 +6377,59 @@ app.patch('/api/bets/:betName/config', async (req, res) => {
   }
 });
 
+// GET /api/bet-metrics - Get metrics for all bets (mapped by bet path)
+app.get('/api/bet-metrics', async (req, res) => {
+  try {
+    const betsConfig = await loadBetsConfig();
+    const bets = await req.app.get('/api/bets'); // Get all bets with their paths
+
+    // Create a reverse mapping from bet name to bet path
+    const betNameToPath = {};
+    try {
+      const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
+      const domains = await fs.readdir(domainsPath);
+
+      for (const domain of domains) {
+        const domainPath = path.join(domainsPath, domain);
+        const stat = await fs.stat(domainPath);
+        if (!stat.isDirectory()) continue;
+
+        const items = await fs.readdir(domainPath);
+        for (const itemDir of items) {
+          if (itemDir.startsWith('.') || itemDir.startsWith('_')) continue;
+          const itemPath = path.join(domainPath, itemDir);
+          const stat = await fs.stat(itemPath);
+          if (!stat.isDirectory()) continue;
+
+          try {
+            const statusPath = path.join(itemPath, 'status.md');
+            await fs.access(statusPath);
+            // This is a bet, map it (match the format from /api/bets which uses /domains/...)
+            const betPath = `/domains/${domain}/${itemDir}`;
+            betNameToPath[itemDir] = betPath;
+          } catch {}
+        }
+      }
+    } catch (err) {
+      console.error('Error building bet name to path mapping:', err);
+    }
+
+    // Build result mapping bet paths to their metrics
+    const result = {};
+    for (const [betName, config] of Object.entries(betsConfig)) {
+      const betPath = betNameToPath[betName];
+      if (betPath && config.proxyMetrics && Array.isArray(config.proxyMetrics)) {
+        result[betPath] = config.proxyMetrics;
+      }
+    }
+
+    res.json(result);
+  } catch (err) {
+    console.error('Error fetching bet metrics:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Netsuite Gateway Metrics API
 app.get('/api/metrics/netsuite-exports', async (req, res) => {
   try {
@@ -7006,12 +7219,20 @@ app.get('/api/slack/bets', async (req, res) => {
     const domains = await fs.readdir(domainsPath);
 
     for (const domain of domains) {
-      const betsPath = path.join(domainsPath, domain, '01_active_bets');
+      const domainPath = path.join(domainsPath, domain);
       try {
-        const betDirs = await fs.readdir(betsPath);
-        for (const betDir of betDirs) {
-          const statusPath = path.join(betsPath, betDir, 'status.md');
-          const problemPath = path.join(betsPath, betDir, 'problem_frame.md');
+        const items = await fs.readdir(domainPath);
+        for (const itemDir of items) {
+          const itemPath = path.join(domainPath, itemDir);
+          const stat = await fs.stat(itemPath);
+
+          // Skip if not a directory or is a special folder
+          if (!stat.isDirectory() || itemDir.startsWith('.') || itemDir.startsWith('_')) {
+            continue;
+          }
+
+          const statusPath = path.join(itemPath, 'status.md');
+          const problemPath = path.join(itemPath, 'problem_frame.md');
           try {
             const statusContent = await fs.readFile(statusPath, 'utf-8');
             let problemContent = '';
@@ -7020,19 +7241,19 @@ app.get('/api/slack/bets', async (req, res) => {
             } catch (e) {
               // No problem_frame.md, that's ok
             }
-            const updateText = await generateSlackUpdateText(betDir, domain, statusContent, problemContent);
+            const updateText = await generateSlackUpdateText(itemDir, domain, statusContent, problemContent);
             bets.push({
-              bet: betDir,
+              bet: itemDir,
               domain,
               updateText,
-              statusPath: `/domains/${domain}/01_active_bets/${betDir}/status.md`
+              statusPath: `/domains/${domain}/${itemDir}/status.md`
             });
           } catch (e) {
-            // No status.md file
+            // No status.md file, not a bet
           }
         }
       } catch (e) {
-        // No active bets in this domain
+        // Domain doesn't exist or can't be read
       }
     }
 

@@ -11,7 +11,7 @@ const DEMO_REPORTS = [
     grooveEpic: 'EPIC-2847',
     grooveDoD: 'DOD-891',
     grooveInitiative: 'INIT-816',
-    statusPath: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation/status.md',
+    statusPath: 'domains/financial-platform/self-serve-cost-allocation/status.md',
     updateText: `## Status Update - Self-Serve Cost Allocation
 
 **Phase:** Discovery → Design
@@ -36,7 +36,7 @@ None`
     grooveEpic: 'EPIC-2901',
     grooveDoD: 'DOD-903',
     grooveInitiative: 'INIT-816',
-    statusPath: 'domains/monetization/01_active_bets/realtime-revenue/status.md',
+    statusPath: 'domains/monetization/realtime-revenue/status.md',
     updateText: `## Status Update - Real-Time Revenue Dashboard
 
 **Phase:** Implementation
@@ -61,7 +61,7 @@ None`
     grooveEpic: null,
     grooveDoD: null,
     grooveInitiative: null,
-    statusPath: 'domains/financial-platform/01_active_bets/auto-reconciliation/status.md',
+    statusPath: 'domains/financial-platform/auto-reconciliation/status.md',
     updateText: `## Status Update - Automated Reconciliation
 
 **Phase:** Exploration
@@ -594,7 +594,7 @@ function ReportPage({ currentUser, demoMode, embedded = false }) {
         <div className="report-empty">
           <AlertCircle size={40} />
           <h3>No active bets found</h3>
-          <p>Create bets in your domains' <code>01_active_bets</code> directories to see them here.</p>
+          <p>Create bets as subdirectories under your domains (with <code>status.md</code> files) to see them here.</p>
         </div>
       ) : (
         <>

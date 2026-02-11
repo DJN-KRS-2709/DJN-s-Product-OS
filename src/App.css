@@ -430,6 +430,8 @@ a.nav-item {
 
 .card-body {
   padding: 16px 20px;
+  max-height: 400px;
+  overflow-y: auto;
 }
 
 .stat-value {
@@ -1304,15 +1306,52 @@ a.nav-item {
 }
 
 /* Calendar Widget */
+/* Calendar Card Header */
+.calendar-card .card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.calendar-header-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.calendar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: var(--accent-blue);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  letter-spacing: -0.3px;
+}
+
+/* Calendar Meetings List */
 .calendar-widget-meetings {
-  max-height: 300px;
-  overflow-y: auto;
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
 .meeting-item {
   padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
   border-bottom: 1px solid var(--border-color);
-  transition: background 0.15s;
+  transition: all 0.2s ease;
+  outline: none;
+  -webkit-app-region: no-drag;
 }
 
 .meeting-item:last-child {
@@ -1321,6 +1360,114 @@ a.nav-item {
 
 .meeting-item:hover {
   background: var(--bg-tertiary);
+  padding-left: 14px;
+  border-left: 2px solid var(--accent-blue);
+}
+
+/* Meeting Item Indicator */
+.meeting-item-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+}
+
+.meeting-indicator-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--accent-blue);
+  border-radius: 50%;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+/* Meeting Item Content */
+.meeting-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.meeting-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.meeting-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+/* Meeting Item Action */
+.meeting-item-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.meeting-action-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+
+.meeting-action-btn:hover {
+  color: var(--accent-blue);
+}
+
+.meeting-join-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-decoration: none;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+
+.meeting-join-btn:hover {
+  color: var(--accent-blue);
+}
+
+/* Calendar More Indicator */
+.calendar-meetings-more {
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calendar-meetings-more:hover {
+  background-color: var(--bg-tertiary);
+  color: var(--accent-blue);
+  padding-left: 14px;
+  border-left: 2px solid var(--accent-blue);
 }
 
 .meeting-time {
@@ -1329,21 +1476,6 @@ a.nav-item {
   gap: 6px;
   font-size: 11px;
   color: var(--accent-blue);
-  margin-bottom: 4px;
-}
-
-.meeting-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.meeting-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--accent-green);
   text-decoration: none;
   margin-top: 6px;
   padding: 3px 8px;
@@ -1352,36 +1484,6 @@ a.nav-item {
   transition: background 0.15s;
 }
 
-.meeting-link:hover {
-  background: rgba(63, 185, 80, 0.2);
-}
-
-.meeting-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.meeting-actions .meeting-link {
-  margin-top: 0;
-  border: none;
-  cursor: pointer;
-  background: rgba(136, 136, 136, 0.1);
-  color: var(--text-secondary);
-}
-
-.meeting-actions .meeting-link:hover {
-  background: rgba(136, 136, 136, 0.2);
-}
-
-.meeting-actions .meeting-link.primary {
-  background: rgba(63, 185, 80, 0.1);
-  color: var(--accent-green);
-}
-
-.meeting-actions .meeting-link.primary:hover {
-  background: rgba(63, 185, 80, 0.2);
-}
 
 .auth-prompt {
   text-align: center;
@@ -1581,25 +1683,301 @@ a.nav-item {
 }
 
 /* Dashboard Tasks List */
+/* Wins Card Header */
+.wins-card .card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wins-header-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wins-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: var(--accent-green);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  letter-spacing: -0.3px;
+}
+
+/* Wins List */
+.dashboard-wins-list {
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.dashboard-win-item {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  transition: all 0.2s ease;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+
+.dashboard-win-item:last-child {
+  border-bottom: none;
+}
+
+.dashboard-win-item:hover {
+  background: var(--bg-tertiary);
+  padding-left: 14px;
+  border-left: 2px solid var(--accent-green);
+}
+
+/* Win Item Indicator */
+.win-item-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+}
+
+.win-indicator-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--accent-green);
+  border-radius: 50%;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+/* Win Item Content */
+.win-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.win-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.win-item-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+/* Win Item Action */
+.win-item-action {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.win-action-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+
+.win-action-btn:hover {
+  color: var(--accent-green);
+}
+
+/* More Wins Indicator */
+.dashboard-wins-more {
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dashboard-wins-more:hover {
+  background-color: var(--bg-tertiary);
+  color: var(--accent-green);
+  padding-left: 14px;
+  border-left: 2px solid var(--accent-green);
+}
+
+/* Task Card Header */
+.tasks-card .card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tasks-header-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tasks-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: var(--accent-yellow);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  letter-spacing: -0.3px;
+}
+
+/* Task List */
 .dashboard-tasks-list {
-  padding: 8px 0;
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
 .dashboard-task-item {
-  padding: 8px 16px;
-  font-size: 13px;
-  color: var(--text-primary);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
   border-bottom: 1px solid var(--border-color);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  outline: none;
+  -webkit-app-region: no-drag;
 }
 
 .dashboard-task-item:last-child {
   border-bottom: none;
 }
 
+.dashboard-task-item:hover {
+  background-color: var(--bg-tertiary);
+  padding-left: 14px;
+  border-left: 2px solid var(--accent-blue);
+  padding-left: 14px;
+}
+
+.dashboard-task-item:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: -2px;
+}
+
+/* Task Item Indicator (animated dot) */
+.task-item-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+}
+
+.task-indicator-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--accent-blue);
+  border-radius: 50%;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.2);
+  }
+}
+
+/* Task Item Content */
+.task-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* Task Item Action */
+.task-item-action {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.task-action-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.dashboard-task-item:hover .task-action-hint {
+  opacity: 1;
+  color: var(--accent-blue);
+}
+
+/* More Tasks Link */
 .dashboard-task-more {
-  padding: 8px 16px;
+  padding: 12px 16px;
   font-size: 12px;
   color: var(--text-muted);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dashboard-task-more:hover {
+  background-color: var(--bg-tertiary);
+  color: var(--accent-blue);
+  padding-left: 14px;
+  border-left: 2px solid var(--accent-blue);
+}
+
+.more-count {
+  font-weight: 700;
+  color: var(--accent-yellow);
 }
 
 /* Terminal Panel */
@@ -6818,6 +7196,104 @@ button.goal-card-count {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.bet-card-metrics {
+  margin: 12px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.bet-metrics-display {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bet-metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.metric-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.metric-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.metric-trend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.metric-trend svg {
+  flex-shrink: 0;
+}
+
+.metric-values {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.metric-baseline {
+  font-weight: 500;
+}
+
+.metric-arrow {
+  opacity: 0.6;
+}
+
+.metric-current {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.metric-bar {
+  height: 4px;
+  background: var(--bg-tertiary);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.metric-bar-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+.metric-bar-fill.positive {
+  background: var(--accent-green);
+}
+
+.metric-bar-fill.neutral {
+  background: var(--accent-yellow);
+}
+
+.metric-bar-fill.negative {
+  background: var(--accent-red);
+}
+
+[data-theme="dark"] .metric-trend {
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .metric-current {
+  color: var(--text-primary);
 }
 
 .bet-card-goal {

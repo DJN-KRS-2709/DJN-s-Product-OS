@@ -27,7 +27,17 @@
       "proxyMetrics": []
     },
     "self-serve adjustments": {
-      "proxyMetrics": []
+      "proxyMetrics": [
+        {
+          "metricId": "total_uplift_count",
+          "metricName": "total_uplift_count",
+          "conversionFactor": 1.5,
+          "currentValue": 65,
+          "baselineValue": 65,
+          "startDate": "2026-01-01",
+          "unit": ""
+        }
+      ]
     },
     "Saved Searches": {
       "proxyMetrics": []

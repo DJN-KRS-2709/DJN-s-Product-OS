@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Calendar, Clock, Video, MapPin, Users, LogOut, ExternalLink, ChevronLeft, ChevronRight, Sparkles, AlertTriangle, RefreshCw } from 'lucide-react'
+import { Calendar, Clock, Video, LogOut, ExternalLink, ChevronLeft, ChevronRight, AlertTriangle, RefreshCw } from 'lucide-react'
 
 function CalendarPage({ refreshKey, currentUser }) {
   const [authStatus, setAuthStatus] = useState({ authenticated: false, loading: true })

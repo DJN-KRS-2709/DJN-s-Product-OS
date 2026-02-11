@@ -32,9 +32,9 @@ const DEMO_GOALS = {
 }
 
 const DEMO_BETS = [
-  { name: 'Self-Serve Cost Allocation', domain: 'financial-platform', goalId: 'goal-1', path: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation' },
-  { name: 'Automated Reconciliation', domain: 'financial-platform', goalId: 'goal-1', path: 'domains/financial-platform/01_active_bets/auto-reconciliation' },
-  { name: 'Real-Time Revenue Dashboard', domain: 'monetization', goalId: 'goal-3', path: 'domains/monetization/01_active_bets/realtime-revenue' }
+  { name: 'Self-Serve Cost Allocation', domain: 'financial-platform', goalId: 'goal-1', path: 'domains/financial-platform/self-serve-cost-allocation' },
+  { name: 'Automated Reconciliation', domain: 'financial-platform', goalId: 'goal-1', path: 'domains/financial-platform/auto-reconciliation' },
+  { name: 'Real-Time Revenue Dashboard', domain: 'monetization', goalId: 'goal-3', path: 'domains/monetization/realtime-revenue' }
 ]
 
 const DEMO_DOMAINS = [

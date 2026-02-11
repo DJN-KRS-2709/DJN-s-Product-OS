@@ -8,8 +8,8 @@ const DEMO_DOMAINS = [
   {
     name: 'financial-platform',
     bets: [
-      { name: 'Self-Serve Cost Allocation', path: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation' },
-      { name: 'Automated Reconciliation', path: 'domains/financial-platform/01_active_bets/auto-reconciliation' }
+      { name: 'Self-Serve Cost Allocation', path: 'domains/financial-platform/self-serve-cost-allocation' },
+      { name: 'Automated Reconciliation', path: 'domains/financial-platform/auto-reconciliation' }
     ],
     goals: [
       { name: 'Reduce Finance Support Load', path: 'domains/financial-platform/goals/reduce-support.md' },
@@ -19,7 +19,7 @@ const DEMO_DOMAINS = [
   {
     name: 'monetization',
     bets: [
-      { name: 'Real-Time Revenue Dashboard', path: 'domains/monetization/01_active_bets/realtime-revenue' }
+      { name: 'Real-Time Revenue Dashboard', path: 'domains/monetization/realtime-revenue' }
     ],
     goals: [
       { name: 'Revenue Visibility', path: 'domains/monetization/goals/revenue-visibility.md' }

@@ -1,16 +1,17 @@
 import { useState, useEffect, useCallback, useMemo, memo } from 'react'
-import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target, RefreshCw } from 'lucide-react'
+import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target, RefreshCw, Trophy, Slack } from 'lucide-react'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import CalendarWidget from './CalendarWidget'
+import BetMetricsDisplay from './BetMetricsDisplay'
 
 // Demo bets for onboarding tour
 const DEMO_BETS = [
   {
     name: 'Self-Serve Cost Allocation',
     domain: 'financial-platform',
-    path: 'domains/financial-platform/01_active_bets/self-serve-cost-allocation',
+    path: 'domains/financial-platform/self-serve-cost-allocation',
     owner: 'you',
     goalTitle: 'Reduce Finance Support Load',
     files: {
@@ -20,7 +21,7 @@ const DEMO_BETS = [
   {
     name: 'Real-Time Revenue Dashboard',
     domain: 'monetization',
-    path: 'domains/monetization/01_active_bets/realtime-revenue',
+    path: 'domains/monetization/realtime-revenue',
     owner: 'you',
     goalTitle: 'Revenue Visibility',
     files: {
@@ -30,7 +31,7 @@ const DEMO_BETS = [
   {
     name: 'Automated Reconciliation',
     domain: 'financial-platform',
-    path: 'domains/financial-platform/01_active_bets/auto-reconciliation',
+    path: 'domains/financial-platform/auto-reconciliation',
     owner: 'alex',
     goalTitle: 'Reduce Manual Work',
     files: {
@@ -71,7 +72,7 @@ function getDescriptionFromBet(bet) {
   return descMatch ? descMatch[1].trim() : null
 }
 
-const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, currentUser }) {
+const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, currentUser, metrics }) {
   const {
     attributes,
     listeners,
@@ -138,6 +139,11 @@ const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, current
           {description}
         </div>
       )}
+      {metrics && metrics.length > 0 && (
+        <div className="bet-card-metrics">
+          <BetMetricsDisplay metrics={metrics} />
+        </div>
+      )}
       <div className="bet-card-footer" onClick={handleNavigate} style={{ cursor: 'pointer' }}>
         <div className="bet-card-status">
           Phase: {phase}
@@ -155,6 +161,7 @@ const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, current
 
 function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode }) {
   const [bets, setBets] = useState([])
+  const [recentWins, setRecentWins] = useState([])
   const [tasks, setTasks] = useState({ inProgress: 0, upNext: 0, blocked: 0, done: 0, inProgressTasks: [] })
   const [showAllBets, setShowAllBets] = useState(() => {
     try {
@@ -163,6 +170,7 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
       return false // default: show my bets
     }
   })
+  const [betMetrics, setBetMetrics] = useState({})
   const [error, setError] = useState(null)
 
   const sensors = useSensors(
@@ -179,6 +187,8 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
   useEffect(() => {
     fetchBets()
     fetchTasks()
+    fetchRecentWins()
+    fetchBetMetrics()
   }, [refreshKey])
 
   const fetchBets = async () => {
@@ -232,6 +242,53 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
       // Don't set error here since tasks are secondary to bets
     }
   }
+
+  const fetchRecentWins = async () => {
+    try {
+      const res = await fetch('/api/recent-wins')
+      if (!res.ok) throw new Error('Failed to load recent wins')
+      const data = await res.json()
+      setRecentWins(data)
+    } catch (err) {
+      console.error('Failed to fetch recent wins:', err)
+    }
+  }
+
+  const fetchBetMetrics = async () => {
+    if (demoMode) {
+      // Demo metrics for onboarding tour
+      setBetMetrics({
+        'domains/financial-platform/self-serve-cost-allocation': [
+          {
+            metricId: 'cost_entries',
+            metricName: 'Self-Serve Entries',
+            baselineValue: 50,
+            currentValue: 120,
+            unit: 'count'
+          }
+        ],
+        'domains/monetization/realtime-revenue': [
+          {
+            metricId: 'dashboards_active',
+            metricName: 'Active Dashboards',
+            baselineValue: 5,
+            currentValue: 12,
+            unit: 'dashboards'
+          }
+        ]
+      })
+      return
+    }
+    try {
+      const res = await fetch('/api/bet-metrics')
+      if (!res.ok) throw new Error('Failed to load bet metrics')
+      const data = await res.json()
+      setBetMetrics(data)
+    } catch (err) {
+      console.error('Failed to fetch bet metrics:', err)
+    }
+  }
+
 
 
   const savePriorities = async (reorderedBets) => {
@@ -310,30 +367,103 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
         <div className="dashboard">
           {/* Stats Row */}
           <div className="dashboard-row">
-            <div className="card">
+            <div className="card wins-card">
               <div className="card-header">
-                <h3>Active Bets</h3>
-                <Lightbulb size={18} style={{ color: 'var(--accent-blue)' }} />
+                <div className="wins-header-content">
+                  <h3>Recent Wins</h3>
+                  <span className="wins-badge">{recentWins.length}</span>
+                </div>
+                <Trophy size={18} style={{ color: 'var(--accent-green)' }} />
               </div>
-              <div className="card-body">
-                <div className="stat-value">{bets.length}</div>
-                <div className="stat-label">across {structure.domains.length} domains</div>
+              <div className="card-body" style={{ padding: recentWins.length > 0 ? 0 : undefined }}>
+                {recentWins.length > 0 ? (
+                  <div className="dashboard-wins-list">
+                    {recentWins.slice(0, 5).map((win, i) => (
+                      <div key={i} className="dashboard-win-item">
+                        <div className="win-item-indicator">
+                          <div className="win-indicator-dot"></div>
+                        </div>
+                        <div className="win-item-content">
+                          <div className="win-item-title">{win.milestone}</div>
+                          <div className="win-item-meta">{win.domain} • {win.targetDate}</div>
+                        </div>
+                        <div className="win-item-action">
+                          <button
+                            className="win-action-btn"
+                            onClick={() => {
+                              const prompt = `Write a follow-up update for this completed work:\n\n**${win.name}** (${win.domain})\n\n✅ ${win.milestone}\n\nWhat's the next step or follow-up needed?`;
+                              window.dispatchEvent(new CustomEvent('open-claude-task', {
+                                detail: { task: { title: `Update: ${win.name}` }, prompt }
+                              }));
+                            }}
+                            title="Write update with Claude"
+                          >
+                            <Slack size={14} style={{ marginRight: 4, display: 'inline' }} />
+                            <span className="action-hint">Update</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {recentWins.length > 5 && (
+                      <div className="dashboard-wins-more">
+                        <span className="more-count">{recentWins.length - 5}</span> more wins
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="stat-label" style={{ color: 'var(--text-muted)' }}>No completed milestones yet</div>
+                )}
               </div>
             </div>
 
-            <div className="card clickable" onClick={() => onNavigate('/tasks')}>
+            <div className="card tasks-card">
               <div className="card-header">
-                <h3>Tasks In Progress ({tasks.inProgress})</h3>
+                <div className="tasks-header-content">
+                  <h3>Active Tasks</h3>
+                  <span className="tasks-badge">{tasks.inProgress}</span>
+                </div>
                 <Clock size={18} style={{ color: 'var(--accent-yellow)' }} />
               </div>
               <div className="card-body" style={{ padding: tasks.inProgressTasks.length > 0 ? 0 : undefined }}>
                 {tasks.inProgressTasks.length > 0 ? (
                   <div className="dashboard-tasks-list">
-                    {tasks.inProgressTasks.slice(0, 3).map((title, i) => (
-                      <div key={i} className="dashboard-task-item">{title}</div>
+                    {tasks.inProgressTasks.slice(0, 5).map((title, i) => (
+                      <div
+                        key={i}
+                        className="dashboard-task-item"
+                        onClick={() => {
+                          const prompt = `Help me work on this task:\n\n**${title}**\n\nWhat should I focus on first?`
+                          window.dispatchEvent(new CustomEvent('open-claude-task', {
+                            detail: { task: { title }, prompt }
+                          }))
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            const prompt = `Help me work on this task:\n\n**${title}**\n\nWhat should I focus on first?`
+                            window.dispatchEvent(new CustomEvent('open-claude-task', {
+                              detail: { task: { title }, prompt }
+                            }))
+                          }
+                        }}
+                      >
+                        <div className="task-item-indicator">
+                          <div className="task-indicator-dot"></div>
+                        </div>
+                        <div className="task-item-content">
+                          <div className="task-item-title">{title}</div>
+                        </div>
+                        <div className="task-item-action">
+                          <span className="task-action-hint">Ask Claude</span>
+                        </div>
+                      </div>
                     ))}
-                    {tasks.inProgressTasks.length > 3 && (
-                      <div className="dashboard-task-more">+{tasks.inProgressTasks.length - 3} more</div>
+                    {tasks.inProgressTasks.length > 5 && (
+                      <div className="dashboard-task-more" onClick={() => onNavigate('/tasks')}>
+                        <span className="more-count">{tasks.inProgressTasks.length - 5}</span> more tasks
+                      </div>
                     )}
                   </div>
                 ) : (
@@ -385,6 +515,7 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
                         bet={bet}
                         onNavigate={onNavigate}
                         currentUser={currentUser}
+                        metrics={betMetrics[bet.path]}
                       />
                     ))}
                   </SortableContext>

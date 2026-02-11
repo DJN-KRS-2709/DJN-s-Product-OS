@@ -73,7 +73,7 @@ function BetViewer({ refreshKey }) {
   const [goals, setGoals] = useState([])
   const [currentGoalId, setCurrentGoalId] = useState(null)
 
-  const basePath = `/domains/${domain}/01_active_bets/${bet}`
+  const basePath = `/domains/${domain}/${bet}`
 
   useEffect(() => {
     fetchBetFiles()

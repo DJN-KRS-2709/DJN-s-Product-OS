@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Calendar, Clock, Video, ExternalLink, Sparkles } from 'lucide-react'
+import { Calendar, Clock, Video, ExternalLink } from 'lucide-react'
 
 // Demo meetings for onboarding tour
 const getDemoMeetings = () => {
@@ -171,17 +171,20 @@ Consider my role as a PM in Financial Engineering at Spotify.`
   }
 
   return (
-    <div className="card" data-tour="calendar-widget">
+    <div className="card calendar-card" data-tour="calendar-widget">
       <div className="card-header">
-        <a
-          href="https://calendar.google.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 6 }}
-        >
-          <h3>Upcoming ({upcomingMeetings.length})</h3>
-          <ExternalLink size={14} style={{ color: 'var(--text-muted)' }} />
-        </a>
+        <div className="calendar-header-content">
+          <a
+            href="https://calendar.google.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <h3>Upcoming</h3>
+            <ExternalLink size={14} style={{ color: 'var(--text-muted)' }} />
+          </a>
+          <span className="calendar-badge">{upcomingMeetings.length}</span>
+        </div>
         <Calendar size={18} style={{ color: 'var(--accent-blue)' }} />
       </div>
       <div className="card-body" style={{ padding: loadingMeetings ? 16 : 0 }}>
@@ -197,18 +200,23 @@ Consider my role as a PM in Financial Engineering at Spotify.`
           <div className="calendar-widget-meetings">
             {upcomingMeetings.slice(0, 5).map((meeting, index) => (
               <div key={meeting.id || index} className="meeting-item">
-                <div className="meeting-time">
-                  <Clock size={12} />
-                  {meeting.allDay ? 'All day' : (
-                    <>
-                      {formatTime(meeting.start)} - {formatTime(meeting.end)}
-                    </>
-                  )}
+                <div className="meeting-item-indicator">
+                  <div className="meeting-indicator-dot"></div>
                 </div>
-                <div className="meeting-title">{meeting.summary || 'No title'}</div>
-                <div className="meeting-actions">
+                <div className="meeting-item-content">
+                  <div className="meeting-title">{meeting.summary || 'No title'}</div>
+                  <div className="meeting-time">
+                    <Clock size={11} />
+                    {meeting.allDay ? 'All day' : (
+                      <>
+                        {formatTime(meeting.start)} - {formatTime(meeting.end)}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="meeting-item-action">
                   <button
-                    className="meeting-link"
+                    className="meeting-action-btn"
                     onClick={(e) => {
                       e.stopPropagation()
                       handlePrepare(meeting)
@@ -216,27 +224,25 @@ Consider my role as a PM in Financial Engineering at Spotify.`
                     title="Prepare for this meeting with Claude"
                     data-tour={index === 0 ? 'meeting-prepare' : undefined}
                   >
-                    <Sparkles size={12} />
-                    Prepare
+                    <span className="action-hint">Prepare</span>
                   </button>
                   {meeting.hangoutLink && (
                     <a
                       href={meeting.hangoutLink}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="meeting-link primary"
+                      className="meeting-join-btn"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <Video size={12} />
-                      Join
                     </a>
                   )}
                 </div>
               </div>
             ))}
             {upcomingMeetings.length > 5 && (
-              <div style={{ padding: '8px 16px', fontSize: 12, color: 'var(--text-muted)' }}>
-                +{upcomingMeetings.length - 5} more meetings
+              <div className="calendar-meetings-more">
+                <span className="more-count">{upcomingMeetings.length - 5}</span> more meetings
               </div>
             )}
           </div>
