@@ -30,7 +30,13 @@ function FolderBrowser({ refreshKey }) {
     try {
       const res = await fetch(`/api/folder?path=${encodeURIComponent(fullPath)}`)
       const data = await res.json()
-      setContents(data)
+      // Handle error responses (404, etc.) - data might be { error: '...' } instead of an array
+      if (!Array.isArray(data)) {
+        console.error('Failed to fetch folder:', data?.error || 'Unknown error')
+        setContents([])
+      } else {
+        setContents(data)
+      }
     } catch (error) {
       console.error('Failed to fetch folder:', error)
       setContents([])

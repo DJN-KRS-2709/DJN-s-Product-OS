@@ -1574,6 +1574,17 @@ app.get('/api/contradictions', async (req, res) => {
 app.get('/api/folder', async (req, res) => {
   try {
     const folderPath = safePath(WORKSPACE_ROOT, req.query.path);
+
+    // Check if path exists and is a directory
+    try {
+      const stat = await fs.stat(folderPath);
+      if (!stat.isDirectory()) {
+        return res.status(400).json({ error: 'Path is not a directory' });
+      }
+    } catch (e) {
+      return res.status(404).json({ error: 'Folder not found' });
+    }
+
     const items = await fs.readdir(folderPath);
     const contents = [];
 
@@ -1589,7 +1600,8 @@ app.get('/api/folder', async (req, res) => {
 
     res.json(contents);
   } catch (error) {
-    res.status(404).json({ error: 'Folder not found' });
+    console.error('Error reading folder:', error.message);
+    res.status(500).json({ error: 'Failed to read folder' });
   }
 });
 
