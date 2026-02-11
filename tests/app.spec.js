@@ -82,7 +82,7 @@ test.describe('PM OS App', () => {
 
     test('can navigate to metrics page', async ({ page }) => {
       await page.goto('/metrics');
-      await expect(page).toHaveURL(/\/metrics/);
+      await expect(page).toHaveURL(/\/metrics|\/goals\?view=metrics/);
     });
 
     test('can navigate to terminal page', async ({ page }) => {
