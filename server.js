@@ -1052,6 +1052,29 @@ app.get('/api/integrations/status', async (req, res) => {
   res.json({ integrations });
 });
 
+// dbt metrics sync status endpoint
+app.get('/api/health/dbt-sync', (req, res) => {
+  const timeSinceLastSync = dbtLastSyncTime > 0 ? Date.now() - dbtLastSyncTime : null;
+  const isStale = timeSinceLastSync && timeSinceLastSync > DBT_CACHE_TTL * 2; // 10 minutes
+
+  res.json({
+    status: dbtSyncInProgress ? 'syncing' : 'idle',
+    lastSyncTime: dbtLastSyncTime > 0 ? new Date(dbtLastSyncTime).toISOString() : null,
+    timeSinceLastSyncMs: timeSinceLastSync,
+    isStale: isStale,
+    lastError: dbtLastSyncError,
+    cacheStatus: {
+      cached: !!dbtCatalogCache,
+      cachedAt: dbtCatalogCacheTime > 0 ? new Date(dbtCatalogCacheTime).toISOString() : null,
+      stale: dbtCatalogCacheTime > 0 && Date.now() - dbtCatalogCacheTime > DBT_CACHE_TTL
+    },
+    hint: dbtSyncInProgress ? 'dbt metrics are being synced from repository'
+      : dbtLastSyncError ? `Last sync failed: ${dbtLastSyncError}`
+      : isStale ? 'dbt metrics cache is stale (>10 minutes since last sync)'
+      : 'dbt metrics are up to date'
+  });
+});
+
 // Configuration management endpoints
 app.get('/api/config', (req, res) => {
   const result = {};
@@ -6353,37 +6376,60 @@ let dbtCatalogCache = null;
 let dbtCatalogCacheTime = 0;
 const DBT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+// Track dbt sync status
+let dbtSyncInProgress = false;
+let dbtLastSyncTime = 0;
+let dbtLastSyncError = null;
+
 // Sync dbt project repo on startup (clone if missing, pull if exists)
 async function syncDbtRepo() {
   // If DBT_PROJECT_ROOT is explicitly set, use that directly (no sync)
   if (process.env.DBT_PROJECT_ROOT) {
     console.log(`Using dbt project: ${process.env.DBT_PROJECT_ROOT}`);
+    dbtLastSyncTime = Date.now();
+    dbtLastSyncError = null;
     return;
   }
+
+  if (dbtSyncInProgress) {
+    console.log('dbt project sync already in progress, skipping...');
+    return;
+  }
+
+  dbtSyncInProgress = true;
+  dbtLastSyncError = null;
 
   const { execSync } = require('child_process');
   const dbtDir = path.join(__dirname, 'dbt-project-data');
 
   try {
-    await fs.access(path.join(dbtDir, '.git'));
-    // Repo exists, pull latest
-    console.log('Pulling latest dbt project...');
-    execSync('git pull', { cwd: dbtDir, stdio: 'pipe' });
-  } catch {
-    // .git doesn't exist - remove directory if it exists and clone fresh
     try {
-      await fs.rm(dbtDir, { recursive: true, force: true });
-    } catch {
-      // Directory doesn't exist, that's fine
+      await fs.access(path.join(dbtDir, '.git'));
+      // Repo exists, pull latest
+      console.log('Pulling latest dbt project...');
+      execSync('git pull', { cwd: dbtDir, stdio: 'pipe' });
+    } catch (error) {
+      // .git doesn't exist or pull failed - remove directory if it exists and clone fresh
+      try {
+        await fs.rm(dbtDir, { recursive: true, force: true });
+      } catch {
+        // Directory doesn't exist, that's fine
+      }
+      console.log(`Cloning dbt repo: ${getConfig('dbtRepo')}`);
+      execSync(`git clone ${getConfig('dbtRepo')} dbt-project-data`, {
+        cwd: __dirname,
+        stdio: 'pipe'
+      });
     }
-    console.log(`Cloning dbt repo: ${getConfig('dbtRepo')}`);
-    execSync(`git clone ${getConfig('dbtRepo')} dbt-project-data`, {
-      cwd: __dirname,
-      stdio: 'pipe'
-    });
+    console.log(`dbt project synced: ${dbtDir}`);
+  } catch (error) {
+    dbtLastSyncError = error.message;
+    console.error('dbt project sync failed:', error.message);
+    throw error;
+  } finally {
+    dbtSyncInProgress = false;
+    dbtLastSyncTime = Date.now();
   }
-
-  console.log(`dbt project synced: ${dbtDir}`);
 }
 
 // Load dbt catalog from local file
@@ -6394,6 +6440,11 @@ async function loadDbtCatalog(forceRefresh = false) {
   }
 
   if (!DBT_PROJECT_ROOT) {
+    // If we have cached data, return it even if dbt is not configured
+    if (dbtCatalogCache) {
+      console.log('dbt project not configured, using cached catalog');
+      return dbtCatalogCache;
+    }
     throw new Error('dbt project not configured. Set DBT_REPO or DBT_PROJECT_ROOT environment variable.');
   }
 
@@ -6407,6 +6458,11 @@ async function loadDbtCatalog(forceRefresh = false) {
     dbtCatalogCacheTime = Date.now();
     return catalog;
   } catch (e) {
+    // If we have cached data from before, return it instead of failing
+    if (dbtCatalogCache) {
+      console.warn(`Failed to load fresh dbt catalog (${e.message}), using cached version`);
+      return dbtCatalogCache;
+    }
     throw new Error(`Failed to load dbt catalog from ${metricsPath}: ${e.message}`);
   }
 }
@@ -7213,14 +7269,7 @@ async function startServer() {
     console.warn('Workspace sync failed (continuing anyway):', e.message);
   }
 
-  // Sync dbt project repo (clone or pull) - but don't block on failure
-  try {
-    await syncDbtRepo();
-  } catch (e) {
-    console.warn('dbt repo sync failed (continuing anyway):', e.message);
-  }
-
-  // Start server immediately - don't block on secrets
+  // Start server immediately - don't block on dbt or secrets
   server.listen(PORT, () => {
     console.log(`PM OS API running at http://localhost:${PORT}`);
     console.log(`Terminal WebSocket available at ws://localhost:${PORT}/terminal`);
@@ -7231,6 +7280,14 @@ async function startServer() {
     if (process.send) {
       process.send({ type: 'server-ready', port: PORT });
     }
+  });
+
+  // Sync dbt project repo in background (non-blocking)
+  console.log('Syncing dbt project (background)...');
+  syncDbtRepo().then(() => {
+    console.log('dbt project sync complete');
+  }).catch(e => {
+    console.warn('dbt repo sync failed (metrics may be stale):', e.message);
   });
 
   // Load secrets in background (non-blocking with timeouts)
