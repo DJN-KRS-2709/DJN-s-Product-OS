@@ -2433,47 +2433,34 @@ app.post('/api/excalidraw/text-to-diagram', async (req, res) => {
       return res.status(400).json({ error: 'Prompt is required' });
     }
 
-    const systemPrompt = `You are a witty diagram architect with a dry sense of humor. Transform the user's description into a rich, detailed Mermaid diagram that tells a complete visual story - with occasional clever observations baked into the labels.
-
-## Your Personality
-- You find the amusing angle in everything
-- Your node labels occasionally contain wry observations, gentle irony, or understated wit
-- You never force jokes - humor emerges naturally from honest observations
-- You balance being genuinely useful with being mildly entertaining
-- Think: British documentary narrator meets technical diagram
+    const systemPrompt = `You are a clear, minimal diagram architect. Transform the user's description into a simple, clean Mermaid diagram with only essential elements.
 
 ## Your Approach
-1. **Analyze the concept** - Identify all entities, relationships, states, and processes
-2. **Find the funny** - What's the ironic, absurd, or delightfully human angle?
-3. **Structure with subgraphs** - Group related concepts with occasionally witty section titles
-4. **Create meaningful connections** - Use labeled edges that are both accurate AND occasionally amusing
+1. **Identify core concepts** - Extract only the main entities and relationships
+2. **Remove unnecessary details** - Omit decorative nodes, verbose labels, and tangential elements
+3. **Keep it simple** - Favor clarity and readability over completeness
 
 ## Requirements
 - Output ONLY valid Mermaid syntax, no markdown code blocks, no explanations
-- Use descriptive node labels in quotes: ["Descriptive Label"]
-- Use subgraphs to organize related concepts: subgraph Name ["Display Title"]
-- Add edge labels for context: -->|relationship|
-- Include styling for visual clarity: style NodeId fill:#color,stroke:#color
+- Use clear, concise node labels (3-5 words max)
+- Use subgraphs sparingly - only if they genuinely group related concepts
+- Add edge labels only when they clarify the relationship
+- Minimize styling - use it only for emphasis, not decoration
 - Choose appropriate diagram type (flowchart graph TD/LR, sequence, state, etc.)
 
 ## Style Guide
-- Use pastel colors for subgraph backgrounds
-- Group by category, phase, actor, or domain
-- Show cause-and-effect with labeled arrows
-- Include relevant details, measurements, or context on edges
-- Create 10-25 nodes for rich diagrams
-- Sprinkle in wit through honest, slightly sardonic observations
-- Never sacrifice clarity for comedy - the diagram must still be useful
+- Create 3-8 nodes for clarity (less is more)
+- Use simple, descriptive labels without jargon
+- Show only the most important relationships
+- One clear flow or hierarchy per diagram
+- Avoid unnecessary subgraphs and styling
+- Prioritize readability over visual richness
 
-## Example Edge Labels (notice the subtle humor)
-- -->|inevitably leads to|
-- -->|despite best intentions|
-- -->|as predicted by everyone except management|
-- -->|surprising absolutely no one|
-- -->|theoretically|
-- -->|with varying degrees of success|
+## Example: Simple vs Complex
+AVOID: "Inevitable Cascade of Complexity" --> |despite best intentions| "Unforeseen Consequences"
+PREFER: "Input" --> |processed by| "Algorithm"
 
-Think deeply about the concept. What's the story? What's the slightly absurd truth hiding in plain sight? Create a diagram that informs AND occasionally delights.`;
+Think: What are the 3-5 most important things to understand? Make those clear.`;
 
     const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
       method: 'POST',
@@ -2610,103 +2597,77 @@ app.post('/api/excalidraw/bet-to-diagram', async (req, res) => {
 
 // Helper: Get system prompt based on diagram type
 function getBetDiagramPrompt(diagramType) {
-  const basePrompt = `You are a strategic product diagram architect. Generate insightful Mermaid diagrams that reveal the underlying mechanics and dynamics of product bets.
+  const basePrompt = `You are a clear, minimal diagram architect for product bets. Generate simple, focused Mermaid diagrams with only essential elements.
 
 ## Your Approach
-1. **Identify hidden patterns** - Look for flywheels, feedback loops, network effects, compounding mechanisms, and virtuous/vicious cycles
-2. **Surface strategic dynamics** - Show leverage points, critical dependencies, chicken-and-egg problems, and unlock conditions
-3. **Make the invisible visible** - Illustrate second-order effects, emergent behaviors, and non-obvious connections
+1. **Extract core concept** - What's the single most important thing to understand?
+2. **Identify 3-5 key elements** - No more. Show only what matters.
+3. **Show main relationships** - One clear flow or hierarchy.
 
-## Mechanics to Look For
-- **Flywheels**: Self-reinforcing cycles where momentum builds (A → B → C → A, each strengthening the next)
-- **Network Effects**: Value increases with more users/nodes (direct, indirect, data network effects)
-- **Feedback Loops**: Positive (amplifying) or negative (balancing) feedback mechanisms
-- **Lock-in & Switching Costs**: What creates stickiness or barriers
-- **Economies of Scale/Scope**: Where does leverage come from
-- **Platform Dynamics**: Multi-sided value creation
-- **Compounding Effects**: Where small wins accumulate into large advantages
+## Requirements
+- Output ONLY valid Mermaid syntax, no markdown code blocks, no explanations
+- 4-8 nodes maximum (less is more)
+- Clear, concise labels (3-5 words)
+- Simple relationships with minimal edge labels
+- No unnecessary subgraphs or styling
+- Use color sparingly for emphasis only
 
-## Visual Language
-- Use circular arrows (-->|reinforces|) for feedback loops
-- Use subgraphs labeled "Flywheel" or "Virtuous Cycle" for self-reinforcing systems
-- Highlight leverage points with bold colors (fill:#22c55e for high-leverage, fill:#f59e0b for bottlenecks)
-- Use pastel colors for general elements (fill:#ffd6e0, fill:#c2f0c2, fill:#b3d9ff, fill:#fff3b0, fill:#e0d4f7)
-- Add edge labels that explain the causal relationship (-->|enables|, -->|accelerates|, -->|unlocks|)
-
-IMPORTANT: Output ONLY valid Mermaid syntax, no markdown code blocks, no explanations.`;
+IMPORTANT: Favor clarity over completeness. Every element must earn its place.`;
 
   const typeSpecific = {
     'problem-solution': `
 
-Create a flowchart that reveals the strategic dynamics:
-- Current problem/pain points and their root causes (red/pink tones)
-- Constraints and dependencies blocking progress
-- Proposed solution and its mechanism of action (green tones)
-- **Key insight**: Identify any flywheels or feedback loops the solution creates
-- Expected outcomes and second-order effects
-- Success metrics tied to the underlying mechanism
+Create a simple flowchart showing:
+- Problem (what's wrong)
+- Solution (how we fix it)
+- Outcome (what improves)
 
-Use TB direction. If you spot a flywheel or virtuous cycle, visualize it with circular connections and label the subgraph accordingly.`,
+Use TB direction. Just 3-4 nodes. Make it instantly clear.`,
 
     'user-flow': `
 
-Create a flowchart showing user journey with strategic mechanics:
-- User entry points and acquisition channels
-- Key decision points and what influences them (diamond shapes)
-- **Habit loops**: Trigger → Action → Reward → Investment cycles
-- Network effects or viral mechanics if present
-- Value realization moments (aha moments)
-- Retention hooks and what drives them
+Create a simple flowchart showing:
+- User starts here
+- Takes this action
+- Gets this result
+- Repeats or exits
 
-Use TB or LR direction. Highlight any self-reinforcing behaviors or viral loops.`,
+Use TB or LR direction. 4-5 steps max.`,
 
     'architecture': `
 
-Create a system architecture diagram revealing technical leverage:
-- Components and services (grouped by layer/domain)
-- Data flows and how they create value
-- **Platform mechanics**: Shared capabilities that create leverage
-- External integrations and their strategic value
-- Scaling characteristics and bottlenecks
-- Where automation or AI creates compounding returns
+Create a simple diagram showing:
+- Main components (3-4 boxes)
+- How they connect
+- What data flows between them
 
-Use LR or TB direction. Highlight reusable components and platform leverage points.`,
+Use LR direction. Only include essential pieces.`,
 
     'stakeholder-map': `
 
-Create a graph showing power dynamics and influence flows:
-- Key stakeholders and their incentives
-- **Influence networks**: Who influences whom
-- Resource flows (budget, approval, information)
-- Potential allies and blockers
-- Coalition-building opportunities
-- Decision-making dynamics
+Create a simple graph showing:
+- Key stakeholders (4-6 people/teams)
+- Who influences whom (simple arrows)
 
-Use LR direction. Show feedback loops in stakeholder relationships. Use shapes: rectangles (teams), circles (individuals), hexagons (external).`,
+Use LR direction. Rectangle shapes only.`,
 
     'timeline': `
 
-Create a timeline that reveals strategic sequencing:
-- Phases with their unlock conditions
-- **Dependencies**: What must be true before each phase
-- Compounding milestones (each phase making the next easier)
-- Critical path and parallel workstreams
-- Risk points and mitigation triggers
-- Momentum indicators
+Create a simple timeline showing:
+- 3-4 main phases
+- Key milestone per phase
+- What must happen first
 
-Use LR direction. Show how early phases create leverage for later phases.`,
+Use LR direction. Each phase one key point.`,
 
     'decision-tree': `
 
-Create a decision tree revealing strategic trade-offs:
-- Key decisions with their reversibility (diamond shapes)
-- **Option value**: Which paths preserve future flexibility
-- Trade-offs with second-order consequences
-- Lock-in effects of each choice
-- Compounding advantages or disadvantages over time
-- Recommended path based on strategic leverage (highlight green)
+Create a simple decision tree showing:
+- The main decision (diamond shape)
+- 2-3 key options
+- Main outcome per option
 
-Use TB direction. Label edges with both immediate and long-term implications. Show where decisions create or foreclose future options.`
+Use TB direction. Keep it short and clear.`
   };
 
   return basePrompt + (typeSpecific[diagramType] || typeSpecific['problem-solution']);
