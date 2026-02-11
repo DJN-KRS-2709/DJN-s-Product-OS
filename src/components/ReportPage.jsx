@@ -439,9 +439,34 @@ function ReportPage({ currentUser, demoMode, embedded = false }) {
   if (loading || checkingJira) {
     return (
       <div className="report-page">
-        <div className="report-loading">
-          <Loader2 className="spinner" size={24} />
-          Loading...
+        <div className="report-header">
+          <div className="report-title">
+            <FileText size={24} />
+            <h1>Jira Updates</h1>
+          </div>
+        </div>
+        <p className="report-subtitle">
+          Send status updates to Jira tickets for all active bets
+        </p>
+        <div className="report-list">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="report-item skeleton-item">
+              <div className="report-item-header">
+                <label className="report-checkbox disabled">
+                  <div className="skeleton skeleton-checkbox"></div>
+                </label>
+                <div className="report-item-info">
+                  <div className="skeleton skeleton-text skeleton-text-lg"></div>
+                  <div className="skeleton skeleton-text skeleton-text-sm"></div>
+                </div>
+                <div className="report-links">
+                  <div className="skeleton skeleton-badge"></div>
+                  <div className="skeleton skeleton-badge"></div>
+                </div>
+                <div className="skeleton skeleton-button"></div>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     )

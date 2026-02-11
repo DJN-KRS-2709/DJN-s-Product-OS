@@ -3186,6 +3186,63 @@ a.nav-item {
   to { transform: rotate(360deg); }
 }
 
+/* Skeleton Loading Styles */
+.skeleton {
+  background: linear-gradient(90deg, var(--bg-tertiary) 0%, var(--bg-secondary) 50%, var(--bg-tertiary) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 2s infinite;
+  border-radius: 6px;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-item {
+  pointer-events: none;
+}
+
+.skeleton-checkbox {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.skeleton-text {
+  height: 16px;
+  width: 100%;
+  margin: 4px 0;
+}
+
+.skeleton-text-lg {
+  height: 18px;
+  width: 60%;
+}
+
+.skeleton-text-sm {
+  height: 14px;
+  width: 40%;
+}
+
+.skeleton-badge {
+  height: 24px;
+  width: 80px;
+  border-radius: 4px;
+  display: inline-block;
+  margin-right: 8px;
+}
+
+.skeleton-button {
+  height: 32px;
+  width: 80px;
+  border-radius: 6px;
+}
+
 /* Slack Page */
 .slack-page {
   padding: 24px;
