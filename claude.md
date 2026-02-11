@@ -39,7 +39,7 @@ PM OS is a React + Express application for managing product bets and team coordi
 - **Frontend**: React 19 + Vite, React Router, Recharts, Excalidraw, xterm.js
 - **Backend**: Express 5, WebSocket (ws), node-pty for terminal
 - **Integrations**: Google Calendar OAuth, Slack API, Jira REST API, BigQuery, Groove (Work Graph GraphQL)
-- **Secrets**: Google Cloud Secret Manager (`fine-pm-em-staff` project)
+- **Secrets**: Google Cloud Secret Manager (configurable via `GCP_PROJECT` env var, default: `pm-os-shared`)
 
 ### Key Files
 - `server.js` - Express backend with all API endpoints
@@ -805,19 +805,20 @@ Always ensure new domains match the structure of `accounting-led_bookings` as th
 
 ## GCP Configuration
 
-All Google Cloud resources for this repository should use the following project:
+The GCP project is configurable via the `GCP_PROJECT` env var. The default is `pm-os-shared` (shared project for all PM OS users).
 
-- **GCP Project:** `fine-pm-em-staff`
+- **Default GCP Project:** `pm-os-shared`
+- **FinE override:** Set `GCP_PROJECT=fine-pm-em-staff` in `.env.local` for FinE-specific resources
 
-When running `gcloud` commands, BigQuery queries, or deploying any cloud resources, always specify this project:
+When running `gcloud` commands, BigQuery queries, or deploying any cloud resources, use the configured project:
 
 ```bash
-# Set as default project
-gcloud config set project fine-pm-em-staff
+# Set as default project (use your team's project)
+gcloud config set project pm-os-shared
 
 # Or specify per-command
-gcloud --project=fine-pm-em-staff <command>
-bq --project_id=fine-pm-em-staff query "..."
+gcloud --project=pm-os-shared <command>
+bq --project_id=pm-os-shared query "..."
 ```
 
 This applies to:
@@ -825,6 +826,19 @@ This applies to:
 - Cloud Run deployments
 - Cloud Storage buckets
 - Any other GCP resources
+
+### Multi-team Setup
+
+PM OS is designed to work for any Spotify PM team. To onboard a new team:
+
+1. **GCP Project**: Use the default `pm-os-shared` project, or set `GCP_PROJECT` to your team's project
+2. **Groove**: Set `GROOVE_ORG_ID` to your team's Groove org ID and `GROOVE_PARENT_INITIATIVE` to your parent initiative
+3. **Groove Service Account**: Set `GROOVE_SERVICE_ACCOUNT` if your team uses a different service account for Work Graph auth
+4. **Workspace**: Point `WORKSPACE_REPO` or `WORKSPACE_ROOT` to your team's workspace repository
+5. **dbt Metrics**: Set `DBT_REPO` and `DBT_REPO_URL` if your team has its own dbt project
+6. **Netsuite**: Only set `NETSUITE_SERVICE_ACCOUNT` if your team uses Netsuite Gateway (FinE-specific)
+
+All env vars have sensible defaults. A new team can start with just `WORKSPACE_REPO` and `GROOVE_ORG_ID`.
 
 ---
 
@@ -906,8 +920,9 @@ You have access to Spotify's Work Graph (Groove) via a GraphQL API for tracking 
 
 - **API Endpoint:** `https://work-graph-internal.spotify.net/graphql`
 - **Authentication:** Service account impersonation
-- **Service Account:** `fine-project@fine-pm-em-staff.iam.gserviceaccount.com`
-- **FinE Org ID:** Look up "FinE - Product" in Groove (connected to FTI Jira project)
+- **Service Account:** Configurable via `GROOVE_SERVICE_ACCOUNT` env var (default: `pm-os@pm-os-shared.iam.gserviceaccount.com`)
+- **Org ID:** Configurable via `GROOVE_ORG_ID` env var (default: FinE - Product)
+- **Parent Initiative:** Configurable via `GROOVE_PARENT_INITIATIVE` env var (default: `INIT-816`)
 
 ### Work Item Hierarchy
 
@@ -924,7 +939,7 @@ Initiative (strategic investment, 6 months)
 - Epics created in Jira Cloud → automatically appear in Groove
 - Status changes sync bidirectionally
 
-**The "FinE - Product" org is connected to the FTI Jira project**, so any Epic created under this org will appear on the FTI board.
+**The "FinE - Product" org is connected to the FTI Jira project**, so any Epic created under this org will appear on the FTI board. Other teams should set `GROOVE_ORG_ID` to their own org to sync to their Jira project.
 
 ### How to Query Groove
 
@@ -933,7 +948,7 @@ Generate a token via service account impersonation and use the `spotify-service-
 ```bash
 # Generate access token
 TOKEN=$(gcloud auth print-access-token \
-  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
+  --impersonate-service-account=pm-os@pm-os-shared.iam.gserviceaccount.com)
 
 # Query the API
 curl -s -X POST https://work-graph-internal.spotify.net/graphql \
@@ -974,7 +989,7 @@ All required fields must be provided:
 
 ```bash
 TOKEN=$(gcloud auth print-access-token \
-  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
+  --impersonate-service-account=pm-os@pm-os-shared.iam.gserviceaccount.com)
 
 curl -s -X POST https://work-graph-internal.spotify.net/graphql \
   -H "spotify-service-identity: $TOKEN" \
@@ -986,7 +1001,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
         "title": "[Bet Name]: [Short description]",
         "description": "[Success criteria - what does done look like?]",
         "ownerEmail": "jamals@spotify.com",
-        "orgId": "[FinE - Product org ID]",
+        "orgId": "[your GROOVE_ORG_ID]",
         "initiativeId": "INIT-816",
         "priority": "must",
         "status": "IN_PLANNING"
@@ -1013,7 +1028,7 @@ Create Epics under a DoD. They will automatically sync to the FTI Jira project:
 
 ```bash
 TOKEN=$(gcloud auth print-access-token \
-  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
+  --impersonate-service-account=pm-os@pm-os-shared.iam.gserviceaccount.com)
 
 curl -s -X POST https://work-graph-internal.spotify.net/graphql \
   -H "spotify-service-identity: $TOKEN" \
@@ -1026,7 +1041,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
         "description": "[What needs to be done]",
         "definitionOfDoneId": "[DoD ID from above]",
         "ownerEmail": "jamals@spotify.com",
-        "orgId": "[FinE - Product org ID]",
+        "orgId": "[your GROOVE_ORG_ID]",
         "status": "BACKLOG"
       }
     }
@@ -1052,7 +1067,7 @@ Only create new Initiatives for major strategic bets. Most work should go under 
 
 ```bash
 TOKEN=$(gcloud auth print-access-token \
-  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
+  --impersonate-service-account=pm-os@pm-os-shared.iam.gserviceaccount.com)
 
 curl -s -X POST https://work-graph-internal.spotify.net/graphql \
   -H "spotify-service-identity: $TOKEN" \
@@ -1064,7 +1079,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
         "title": "[Initiative Name]",
         "description": "[Strategic context and goals]",
         "ownerEmail": "jamals@spotify.com",
-        "orgId": "[FinE - Product org ID]",
+        "orgId": "[your GROOVE_ORG_ID]",
         "priority": "P2",
         "status": "IN_PLANNING"
       }
@@ -1107,7 +1122,7 @@ All FinE enhancements belong under the parent initiative:
 
 ```bash
 TOKEN=$(gcloud auth print-access-token \
-  --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
+  --impersonate-service-account=pm-os@pm-os-shared.iam.gserviceaccount.com)
 
 curl -s -X POST https://work-graph-internal.spotify.net/graphql \
   -H "spotify-service-identity: $TOKEN" \
@@ -1119,7 +1134,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
         "title": "[Enhancement Name]",
         "description": "[Success criteria - what does done look like?]",
         "ownerEmail": "jamals@spotify.com",
-        "orgId": "[FinE - Product org ID]",
+        "orgId": "[your GROOVE_ORG_ID]",
         "initiativeId": "INIT-816",
         "priority": "must"
       }
@@ -1140,7 +1155,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
         "title": "[Epic Name]",
         "description": "[What needs to be done]",
         "definitionOfDoneId": "[DoD ID from step 1]",
-        "orgId": "[FinE - Product org ID]",
+        "orgId": "[your GROOVE_ORG_ID]",
         "status": "BACKLOG"
       }
     }
