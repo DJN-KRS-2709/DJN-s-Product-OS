@@ -769,10 +769,10 @@ function ReportPage({ currentUser, demoMode, embedded = false }) {
                       )}
                     </div>
                     <textarea
-                      className="report-update-textarea"
+                      className={`report-update-textarea ${!getUpdateText(report) ? 'empty' : ''}`}
                       value={getUpdateText(report)}
                       onChange={(e) => handleUpdateEdit(report.id, e.target.value)}
-                      placeholder="Enter your update..."
+                      placeholder="No update content found. Add a '## Current Status' section with **Phase:** and **Summary:** to your status.md file, or type your update here."
                       rows={8}
                     />
                   </div>

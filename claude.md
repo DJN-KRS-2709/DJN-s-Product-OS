@@ -710,62 +710,20 @@ Each domain in `domains/` should follow this structure:
 
 ```
 domains/[domain-name]/
-├── 01_active_bets/          # Timeboxed learning bets
-│   └── [bet-name]/          # Individual bet subdirectories
-│       ├── decision_log.md
-│       ├── evidence.md
-│       ├── hypothesis.md
-│       ├── prd.md
-│       ├── problem_frame.md
-│       └── status.md
-├── 02_parking_lot/          # Interesting but uncommitted ideas
-│   └── README.md
-├── 03_killed_ideas/         # Deliberate rejections
-│   └── README.md
-├── 04_decisions/            # Strategic decisions
-│   └── README.md
-├── 05_updates/              # Communication artifacts
-│   ├── exec_updates.md
-│   ├── stakeholder_notes.md
-│   └── weekly_YYYY-MM.md
-├── 06_meetings/             # Meeting artifacts
-│   ├── agendas/
-│   │   └── README.md
-│   └── notes/
-│       └── README.md
-├── 08_metrics_and_data/     # Data and analytics
-│   ├── dashboards.md
-│   ├── interpretations.md
-│   └── queries/
-│       └── README.md
-├── 09_contradictions/       # Contradiction tracking
-│   ├── detected.md
-│   └── resolved.md
-├── 10_retrospectives/       # Retrospectives
-│   └── [monthly_YYYY-MM.md | quarterly_YYYY-QN.md]
-└── 99_archive/              # Historical context
-    └── README.md
+└── 01_active_bets/          # Timeboxed learning bets
+    └── [bet-name]/          # Individual bet subdirectories
+        ├── decision_log.md
+        ├── evidence.md
+        ├── hypothesis.md
+        ├── prd.md
+        ├── problem_frame.md
+        └── status.md
 ```
 
 ### When Scaffolding a New Domain
 
-1. **Create the directory structure** with all numbered subdirectories
-2. **Copy README templates** from an existing domain (e.g., `accounting-led_bookings`) to:
-   - `02_parking_lot/README.md`
-   - `03_killed_ideas/README.md`
-   - `04_decisions/README.md`
-   - `06_meetings/agendas/README.md`
-   - `06_meetings/notes/README.md`
-   - `08_metrics_and_data/queries/README.md`
-   - `99_archive/README.md`
-3. **Create empty template files** for:
-   - `05_updates/exec_updates.md`
-   - `05_updates/stakeholder_notes.md`
-   - `08_metrics_and_data/dashboards.md`
-   - `08_metrics_and_data/interpretations.md`
-   - `09_contradictions/detected.md`
-   - `09_contradictions/resolved.md`
-4. **If migrating existing bet files**: Move them into `01_active_bets/[bet-name]/` subdirectories
+1. **Create the domain directory** with the `01_active_bets/` subdirectory
+2. **If migrating existing bet files**: Move them into `01_active_bets/[bet-name]/` subdirectories
 
 ### When Scaffolding a New Bet Within a Domain
 

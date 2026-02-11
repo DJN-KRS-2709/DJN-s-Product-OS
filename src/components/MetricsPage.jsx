@@ -28,7 +28,7 @@ function MetricsPage() {
   useEffect(() => {
     loadCatalog()
     fetch('/api/config').then(r => r.json()).then(c => {
-      if (c.dbtRepoUrl) setDbtRepoUrl(c.dbtRepoUrl)
+      if (c.dbtRepoUrl?.value) setDbtRepoUrl(c.dbtRepoUrl.value)
     }).catch(() => {})
   }, [])
 

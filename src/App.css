@@ -1749,6 +1749,26 @@ a.nav-item {
   align-items: center;
 }
 
+.terminal-collapse-btn,
+.terminal-focus-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  border-left: 1px solid var(--border-color);
+}
+
+.terminal-collapse-btn:hover,
+.terminal-focus-btn:hover {
+  background: var(--bg-secondary);
+  color: var(--accent-blue);
+}
+
 .terminal-maximize-btn {
   background: none;
   border: none;
@@ -1794,6 +1814,7 @@ a.nav-item {
   right: 0;
   bottom: 0;
   width: 100% !important;
+  max-width: none !important;
   z-index: 1000;
   border-left: none;
   border-radius: 0;
@@ -2721,6 +2742,16 @@ a.nav-item {
 
 .report-update-textarea::placeholder {
   color: var(--text-tertiary);
+}
+
+.report-update-textarea.empty {
+  border-color: var(--warning-color, #f59e0b);
+  background: rgba(245, 158, 11, 0.05);
+}
+
+.report-update-textarea.empty::placeholder {
+  color: var(--warning-color, #f59e0b);
+  opacity: 0.8;
 }
 
 .report-links {

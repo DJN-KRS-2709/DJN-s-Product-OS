@@ -3746,17 +3746,20 @@ function extractJiraTicket(content) {
 }
 
 function extractGrooveInitiative(content) {
-  const match = content.match(/\*\*Groove Initiative:\*\*\s*(\S+)/i);
+  // Handle both formats: plain "INIT-XXX" and markdown "[INIT-XXX](url)"
+  const match = content.match(/\*\*Groove Initiative:\*\*\s*(?:\[)?(INIT-\d+)/i);
   return match ? match[1] : null;
 }
 
 function extractGrooveDoD(content) {
-  const match = content.match(/\*\*Groove DoD:\*\*\s*(\S+)/i);
+  // Handle both formats: plain "DOD-XXX" and markdown "[DOD-XXX](url)"
+  const match = content.match(/\*\*Groove DoD:\*\*\s*(?:\[)?(DOD-\d+)/i);
   return match ? match[1] : null;
 }
 
 function extractGrooveEpic(content) {
-  const match = content.match(/\*\*Groove Epic:\*\*\s*(\S+)/i);
+  // Handle both formats: plain "EPIC-XXX" and markdown "[EPIC-XXX](url)"
+  const match = content.match(/\*\*Groove Epic:\*\*\s*(?:\[)?(EPIC-\d+)/i);
   return match ? match[1] : null;
 }
 

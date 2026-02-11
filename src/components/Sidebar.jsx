@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
@@ -30,6 +30,12 @@ const DEMO_DOMAINS = [
 function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, currentUser, demoMode }) {
   const [expandedDomains, setExpandedDomains] = useState({})
   const [slackUnread, setSlackUnread] = useState(0)
+
+  // Wrapper to dispatch event when navigating (exits terminal focus mode)
+  const handleNavigate = useCallback((path) => {
+    window.dispatchEvent(new CustomEvent('sidebar-navigation'))
+    onNavigate(path)
+  }, [onNavigate])
   const [notificationsEnabled, setNotificationsEnabled] = useState(false)
   const lastNotifiedRef = useRef(new Set())
   const [isDark, setIsDark] = useState(() => {
@@ -145,7 +151,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
       <nav className="sidebar-nav" data-tour="sidebar-nav">
         <div
           className={`nav-item ${currentView === 'dashboard' || currentView === '' ? 'active' : ''}`}
-          onClick={() => onNavigate('/')}
+          onClick={() => handleNavigate('/')}
           data-tour="dashboard"
         >
           <LayoutDashboard />
@@ -153,14 +159,14 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         </div>
         <div
           className={`nav-item ${currentView === 'okrs' ? 'active' : ''}`}
-          onClick={() => onNavigate('/okrs')}
+          onClick={() => handleNavigate('/okrs')}
         >
           <BarChart3 />
           OKRs
         </div>
         <div
           className={`nav-item ${currentView === 'metrics' ? 'active' : ''}`}
-          onClick={() => onNavigate('/metrics')}
+          onClick={() => handleNavigate('/metrics')}
           data-tour="metrics"
         >
           <TrendingUp />
@@ -168,7 +174,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         </div>
         <div
           className={`nav-item ${currentView === 'updates' ? 'active' : ''}`}
-          onClick={() => onNavigate('/updates')}
+          onClick={() => handleNavigate('/updates')}
           data-tour="updates"
         >
           <Send />
@@ -179,7 +185,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         </div>
         <div
           className={`nav-item ${currentView === 'tasks' ? 'active' : ''}`}
-          onClick={() => onNavigate('/tasks')}
+          onClick={() => handleNavigate('/tasks')}
           data-tour="tasks"
         >
           <CheckSquare />
@@ -187,7 +193,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         </div>
         <div
           className={`nav-item ${currentView === 'calendar' ? 'active' : ''}`}
-          onClick={() => onNavigate('/calendar')}
+          onClick={() => handleNavigate('/calendar')}
           data-tour="calendar"
         >
           <Calendar />
@@ -195,7 +201,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         </div>
         <div
           className={`nav-item ${currentView === 'draw' ? 'active' : ''}`}
-          onClick={() => onNavigate('/draw')}
+          onClick={() => handleNavigate('/draw')}
           data-tour="diagrams"
         >
           <PenTool />
@@ -224,7 +230,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
               <div
                 key={file.path}
                 className="domain-item"
-                onClick={() => onNavigate(`/strategy/${file.name}`)}
+                onClick={() => handleNavigate(`/strategy/${file.name}`)}
               >
                 <FileText size={14} />
                 {file.name.replace(/_/g, ' ')}
@@ -252,7 +258,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
                 </span>
                 <span
                   className="domain-name"
-                  onClick={() => onNavigate(`/domain/${domain.name}`)}
+                  onClick={() => handleNavigate(`/domain/${domain.name}`)}
                 >
                   {domain.name}
                 </span>
@@ -263,7 +269,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
                     <div
                       key={bet.path}
                       className="bet-item"
-                      onClick={() => onNavigate(`/domain/${domain.name}/bet/${bet.name}`)}
+                      onClick={() => handleNavigate(`/domain/${domain.name}/bet/${bet.name}`)}
                     >
                       <Lightbulb size={12} style={{ display: 'inline', marginRight: 6 }} />
                       {bet.name}
@@ -273,7 +279,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
                     <div
                       key={folder.path}
                       className="bet-item"
-                      onClick={() => onNavigate(`/domain/${domain.name}/${folder.name}`)}
+                      onClick={() => handleNavigate(`/domain/${domain.name}/${folder.name}`)}
                     >
                       <FolderOpen size={12} style={{ display: 'inline', marginRight: 6 }} />
                       {folder.name.replace(/^\d+_/, '')}
@@ -289,7 +295,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
       <div className="sidebar-footer">
         <div
           className={`nav-item settings-link ${currentView === 'settings' ? 'active' : ''}`}
-          onClick={() => onNavigate('/settings')}
+          onClick={() => handleNavigate('/settings')}
           data-tour="settings"
         >
           <Settings />

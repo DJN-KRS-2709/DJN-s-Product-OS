@@ -1,11 +1,11 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { X, Plus, Terminal as TerminalIcon, Maximize2, Minimize2 } from 'lucide-react'
+import { X, Plus, Terminal as TerminalIcon, Maximize2, Minimize2, PanelRightClose, PanelLeftClose } from 'lucide-react'
 import Terminal from './Terminal'
 
 const MIN_WIDTH = 300
 const MAX_WIDTH = 1200
 const DEFAULT_WIDTH = 480
-const EXPANDED_WIDTH = 9999 // Effectively full width to sidebar
+const FOCUS_MODE_WIDTH = 9999 // Full width to sidebar (focus mode)
 
 function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
   // Use a ref for the ID counter to avoid StrictMode double-invocation issues
@@ -22,6 +22,17 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
   const [isMaximized, setIsMaximized] = useState(false)
   const isResizing = useRef(false)
   const panelRef = useRef(null)
+
+  const isFocusMode = width > MAX_WIDTH
+
+  const enterFocusMode = useCallback(() => {
+    setWidth(FOCUS_MODE_WIDTH)
+  }, [])
+
+  const exitFocusMode = useCallback(() => {
+    setWidth(DEFAULT_WIDTH)
+    localStorage.setItem('terminal-panel-width', DEFAULT_WIDTH.toString())
+  }, [])
 
   const toggleMaximize = useCallback(() => {
     setIsMaximized(prev => !prev)
@@ -40,6 +51,26 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isMaximized])
+
+  // Exit focus mode when navigating to a new page
+  useEffect(() => {
+    if (!isFocusMode) return
+
+    const handleNavigation = () => {
+      exitFocusMode()
+    }
+
+    // Listen for popstate (browser back/forward)
+    window.addEventListener('popstate', handleNavigation)
+
+    // Listen for custom navigation event from sidebar clicks
+    window.addEventListener('sidebar-navigation', handleNavigation)
+
+    return () => {
+      window.removeEventListener('popstate', handleNavigation)
+      window.removeEventListener('sidebar-navigation', handleNavigation)
+    }
+  }, [isFocusMode, exitFocusMode])
 
   useEffect(() => {
     const handleMouseMove = (e) => {
@@ -97,7 +128,7 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       onRequestOpen?.()
 
       // Expand terminal to full width when opening from task
-      setWidth(EXPANDED_WIDTH)
+      setWidth(FOCUS_MODE_WIDTH)
 
       const taskName = task.title.length > 20
         ? task.title.substring(0, 20) + '...'
@@ -114,7 +145,7 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       onRequestOpen?.()
 
       // Expand terminal to full width when opening from meeting
-      setWidth(EXPANDED_WIDTH)
+      setWidth(FOCUS_MODE_WIDTH)
 
       const meetingName = meeting.summary.length > 20
         ? meeting.summary.substring(0, 20) + '...'
@@ -129,7 +160,7 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       onRequestOpen?.()
 
       // Expand terminal to full width when opening from Slack
-      setWidth(EXPANDED_WIDTH)
+      setWidth(FOCUS_MODE_WIDTH)
 
       const userName = message.userName.length > 15
         ? message.userName.substring(0, 15) + '...'
@@ -144,7 +175,7 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       onRequestOpen?.()
 
       // Expand terminal to full width when opening from initiative
-      setWidth(EXPANDED_WIDTH)
+      setWidth(FOCUS_MODE_WIDTH)
 
       addTerminal('My Initiative', 'claude', prompt)
     }
@@ -219,6 +250,17 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
           </button>
         </div>
         <div className="terminal-header-actions" data-tour="terminal-actions">
+          {!isMaximized && (
+            isFocusMode ? (
+              <button className="terminal-collapse-btn" onClick={exitFocusMode} title="Exit focus mode">
+                <PanelRightClose size={14} />
+              </button>
+            ) : (
+              <button className="terminal-focus-btn" onClick={enterFocusMode} title="Focus mode">
+                <PanelLeftClose size={14} />
+              </button>
+            )
+          )}
           <button className="terminal-maximize-btn" onClick={toggleMaximize} title={isMaximized ? "Restore (Esc)" : "Maximize"} data-tour="terminal-maximize">
             {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>

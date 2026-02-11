@@ -4,7 +4,7 @@ import SlackPage from './SlackPage'
 import ReportPage from './ReportPage'
 
 function UpdatesPage({ currentUser, demoMode }) {
-  const [activeSection, setActiveSection] = useState('slack')
+  const [activeSection, setActiveSection] = useState('jira')
 
   // Mark Slack as seen when navigating away from Slack section
   useEffect(() => {
@@ -18,18 +18,18 @@ function UpdatesPage({ currentUser, demoMode }) {
     <div className="updates-page">
       <div className="updates-tabs">
         <button
-          className={`updates-tab ${activeSection === 'slack' ? 'active' : ''}`}
-          onClick={() => setActiveSection('slack')}
-        >
-          <MessageSquare size={16} />
-          Slack
-        </button>
-        <button
           className={`updates-tab ${activeSection === 'jira' ? 'active' : ''}`}
           onClick={() => setActiveSection('jira')}
         >
           <FileText size={16} />
           Jira
+        </button>
+        <button
+          className={`updates-tab ${activeSection === 'slack' ? 'active' : ''}`}
+          onClick={() => setActiveSection('slack')}
+        >
+          <MessageSquare size={16} />
+          Slack
         </button>
       </div>
 
