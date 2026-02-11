@@ -160,12 +160,19 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           Tasks
         </div>
         <div
-          className={`nav-item ${currentView === 'goals' ? 'active' : ''}`}
+          className={`nav-item ${currentView === 'goals' || currentView === 'metrics' ? 'active' : ''}`}
           onClick={() => onNavigate('/goals')}
           data-tour="goals"
         >
           <Target />
           Goals
+        </div>
+        <div
+          className={`nav-item ${currentView === 'okrs' ? 'active' : ''}`}
+          onClick={() => onNavigate('/okrs')}
+        >
+          <BarChart3 />
+          OKRs
         </div>
         <div
           className={`nav-item ${currentView === 'calendar' ? 'active' : ''}`}
@@ -185,14 +192,6 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           {slackUnread > 0 && (
             <span className="nav-badge">{slackUnread > 9 ? '9+' : slackUnread}</span>
           )}
-        </div>
-        <div
-          className={`nav-item ${currentView === 'metrics' ? 'active' : ''}`}
-          onClick={() => onNavigate('/metrics')}
-          data-tour="metrics"
-        >
-          <BarChart3 />
-          Metrics
         </div>
         <div
           className={`nav-item ${currentView === 'draw' ? 'active' : ''}`}

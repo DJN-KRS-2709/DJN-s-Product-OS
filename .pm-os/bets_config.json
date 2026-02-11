@@ -1,0 +1,36 @@
+{
+  "bets": {
+    "Subledger": {
+      "proxyMetrics": [
+        {
+          "metricId": "netsuite_export_count",
+          "metricName": "NetSuite Exports",
+          "conversionFactor": 0.5,
+          "baselineValue": 100,
+          "currentValue": 150,
+          "unit": "count"
+        },
+        {
+          "metricId": "uplift_count",
+          "metricName": "Uplifts Created",
+          "conversionFactor": 1.5,
+          "baselineValue": 50,
+          "currentValue": 75,
+          "unit": "count"
+        }
+      ]
+    },
+    "agent-guardrails": {
+      "proxyMetrics": []
+    },
+    "ai-augmented-discovery": {
+      "proxyMetrics": []
+    },
+    "self-serve adjustments": {
+      "proxyMetrics": []
+    },
+    "Saved Searches": {
+      "proxyMetrics": []
+    }
+  }
+}

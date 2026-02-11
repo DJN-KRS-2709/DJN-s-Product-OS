@@ -8,6 +8,8 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { useLocalDiagrams } from '../hooks/useLocalDiagrams'
 import { useHandleLibrary } from '@excalidraw/excalidraw'
+import { parseMermaidToExcalidraw } from '@excalidraw/mermaid-to-excalidraw'
+import { convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 
 // Dynamically import Excalidraw to prevent issues (uses browser APIs)
@@ -1681,10 +1683,6 @@ render(0);
                           }
                           mermaidDebounceRef.current = setTimeout(async () => {
                             try {
-                              const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
-                                import('@excalidraw/mermaid-to-excalidraw'),
-                                import('@excalidraw/excalidraw')
-                              ])
                               const { elements: skeletons, files } = await parseMermaidToExcalidraw(newMermaid, { fontSize: 16 })
                               const elements = convertToExcalidrawElements(skeletons)
                               setPreviewElements(elements)
@@ -1829,6 +1827,7 @@ render(0);
                       setGeneratedMermaid(data.mermaid)
                       setConversationHistory(prev => [...prev, { role: 'assistant', content: 'Generated diagram updated.' }])
 
+<<<<<<< HEAD
                       // Parse and preview
                       const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
                         import('@excalidraw/mermaid-to-excalidraw'),
@@ -1851,6 +1850,24 @@ render(0);
                 </button>
               </div>
               {generateError && <div className="t2d-error">{generateError}</div>}
+=======
+                    // Parse and preview
+                    const { elements: skeletons, files } = await parseMermaidToExcalidraw(data.mermaid, { fontSize: 16 })
+                    const elements = convertToExcalidrawElements(skeletons)
+                    setPreviewElements(elements)
+                    setPreviewFiles(files)
+                  } catch (err) {
+                    console.error('Text-to-diagram failed:', err)
+                    setGenerateError(err.message)
+                    setConversationHistory(prev => [...prev, { role: 'assistant', content: `Error: ${err.message}` }])
+                  } finally {
+                    setIsGenerating(false)
+                  }
+                }}
+              >
+                {isGenerating ? <Loader2 className="spinner" size={18} /> : <Sparkles size={18} />}
+              </button>
+>>>>>>> 76635a8 (feat(okrs): add OKRs tab with key results, proxy metrics, and bet linking)
             </div>
           )}
 
