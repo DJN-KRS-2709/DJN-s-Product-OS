@@ -891,15 +891,6 @@ app.get('/api/health/integrations', async (req, res) => {
       : null
   };
 
-  if (username) {
-    const tokens = await loadTokens(username);
-    integrations.googleCalendar.authenticated = !!tokens;
-    if (tokens?.expiry_date) {
-      integrations.googleCalendar.tokenExpiry = new Date(tokens.expiry_date).toISOString();
-      integrations.googleCalendar.tokenExpired = Date.now() >= tokens.expiry_date;
-    }
-  }
-
   // 5. Slack status
   integrations.slack = {
     tokenModeAvailable: !!slackUserToken,
@@ -909,19 +900,31 @@ app.get('/api/health/integrations', async (req, res) => {
       : null
   };
 
-  if (username) {
-    const slackTokens = await loadSlackTokens(username);
-    integrations.slack.authenticated = !!slackTokens?.access_token || (slackUserToken && slackAuthMode.get(username) === 'token');
-    integrations.slack.mode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
-  }
-
   // 6. Jira status
   integrations.jira = {
     baseUrl: getConfig('jiraBaseUrl')
   };
 
+  // Load all user tokens in parallel (instead of sequential)
   if (username) {
-    const jiraToken = await loadJiraToken(username);
+    const [googleTokens, slackTokens, jiraToken] = await Promise.all([
+      loadTokens(username).catch(() => null),
+      loadSlackTokens(username).catch(() => null),
+      loadJiraToken(username).catch(() => null)
+    ]);
+
+    // Google Calendar auth status
+    integrations.googleCalendar.authenticated = !!googleTokens;
+    if (googleTokens?.expiry_date) {
+      integrations.googleCalendar.tokenExpiry = new Date(googleTokens.expiry_date).toISOString();
+      integrations.googleCalendar.tokenExpired = Date.now() >= googleTokens.expiry_date;
+    }
+
+    // Slack auth status
+    integrations.slack.authenticated = !!slackTokens?.access_token || (slackUserToken && slackAuthMode.get(username) === 'token');
+    integrations.slack.mode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
+
+    // Jira auth status
     integrations.jira.authenticated = !!jiraToken;
     integrations.jira.hint = !jiraToken
       ? 'Jira API token not configured. Create one at: https://id.atlassian.com/manage-profile/security/api-tokens'
@@ -3418,8 +3421,17 @@ async function loadJiraToken(username) {
   if (client) {
     try {
       const secretName = `${getJiraSecretName(username)}/versions/latest`;
-      const [version] = await client.accessSecretVersion({ name: secretName });
-      return version.payload.data.toString('utf8');
+      // Add 5 second timeout to Secret Manager call
+      const result = await withTimeout(
+        client.accessSecretVersion({ name: secretName }),
+        5000,
+        null
+      );
+      if (result) {
+        const [version] = result;
+        return version.payload.data.toString('utf8');
+      }
+      console.log('Jira token load from Secret Manager timed out, trying local fallback');
     } catch (e) {
       if (e.code === 5) {
         // NOT_FOUND - secret doesn't exist, that's ok
