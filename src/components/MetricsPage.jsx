@@ -7,11 +7,13 @@ function MetricsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [dbtRepoUrl, setDbtRepoUrl] = useState('https://ghe.spotify.net/pm-os/metrics')
   const [previews, setPreviews] = useState({})
   const [favorites, setFavorites] = useState(() => {
     try { return JSON.parse(localStorage.getItem('pm-os-favorite-metrics') || '[]') } catch { return [] }
   })
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false)
+  const [selectedCategory, setSelectedCategory] = useState('All')
 
   const toggleFavorite = (metricName) => {
     setFavorites(prev => {
@@ -25,6 +27,9 @@ function MetricsPage() {
 
   useEffect(() => {
     loadCatalog()
+    fetch('/api/config').then(r => r.json()).then(c => {
+      if (c.dbtRepoUrl) setDbtRepoUrl(c.dbtRepoUrl)
+    }).catch(() => {})
   }, [])
 
   const loadCatalog = async () => {
@@ -101,16 +106,28 @@ function MetricsPage() {
 
   const allMetrics = catalog?.metrics || []
 
-  // Filter by favorites and search query, sort favorites to top
+  // Extract unique categories
+  const categories = ['All', ...new Set(allMetrics.map(m => m.category || 'Uncategorized').filter(Boolean))].sort((a, b) => {
+    if (a === 'All') return -1
+    if (b === 'All') return 1
+    return a.localeCompare(b)
+  })
+
+  // Filter by category, favorites and search query, sort favorites to top
   const filteredMetrics = allMetrics
     .filter(m => {
+      // Category filter
+      if (selectedCategory !== 'All' && (m.category || 'Uncategorized') !== selectedCategory) return false
+      // Favorites filter
       if (showFavoritesOnly && !favorites.includes(m.name)) return false
+      // Search filter
       if (!searchQuery) return true
       const query = searchQuery.toLowerCase()
       return (
         m.name.toLowerCase().includes(query) ||
         (m.label && m.label.toLowerCase().includes(query)) ||
-        (m.description && m.description.toLowerCase().includes(query))
+        (m.description && m.description.toLowerCase().includes(query)) ||
+        (m.category && m.category.toLowerCase().includes(query))
       )
     })
     .sort((a, b) => {
@@ -129,7 +146,7 @@ function MetricsPage() {
         <p className="metrics-subtitle">
           {allMetrics.length} metrics from{' '}
           <a
-            href="https://ghe.spotify.net/pm-os/metrics"
+            href={dbtRepoUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="metrics-link"
@@ -147,17 +164,56 @@ function MetricsPage() {
               onChange={e => setSearchQuery(e.target.value)}
             />
           </div>
-          <button
-            className={`metrics-favorite-filter${showFavoritesOnly ? ' active' : ''}`}
-            onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
-          >
-            <Star size={16} />
-            Favorites{favorites.length > 0 ? ` (${favorites.length})` : ''}
-          </button>
           <button className="metrics-refresh" onClick={loadCatalog}>
             <RefreshCw size={16} />
             Refresh
           </button>
+        </div>
+        <div className="metrics-categories">
+          {/* All tab */}
+          <button
+            data-category="All"
+            className={`metrics-category-tab${selectedCategory === 'All' && !showFavoritesOnly ? ' active' : ''}`}
+            onClick={() => {
+              setSelectedCategory('All')
+              setShowFavoritesOnly(false)
+            }}
+          >
+            All
+          </button>
+          {/* Favorites tab */}
+          <button
+            data-category="Favorites"
+            className={`metrics-category-tab${showFavoritesOnly ? ' active' : ''}`}
+            onClick={() => {
+              setShowFavoritesOnly(!showFavoritesOnly)
+              if (!showFavoritesOnly) setSelectedCategory('All')
+            }}
+          >
+            <Star size={14} fill={showFavoritesOnly ? 'currentColor' : 'none'} />
+            Favorites
+            {favorites.length > 0 && (
+              <span className="metrics-category-count">{favorites.length}</span>
+            )}
+          </button>
+          <span className="metrics-category-divider" />
+          {/* Category tabs */}
+          {categories.filter(cat => cat !== 'All').map(cat => (
+            <button
+              key={cat}
+              data-category={cat}
+              className={`metrics-category-tab${selectedCategory === cat && !showFavoritesOnly ? ' active' : ''}`}
+              onClick={() => {
+                setSelectedCategory(cat)
+                setShowFavoritesOnly(false)
+              }}
+            >
+              {cat}
+              <span className="metrics-category-count">
+                {allMetrics.filter(m => (m.category || 'Uncategorized') === cat).length}
+              </span>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -560,6 +616,7 @@ function MetricCard({ metric, preview, isFavorite, onToggleFavorite }) {
         <div className="metric-card-info">
           <div className="metric-card-title-row">
             <h3>{metric.label || metric.name}</h3>
+            {metric.category && <span className="metric-badge category">{metric.category}</span>}
             {isDerived && <span className="metric-badge derived">Derived</span>}
             {trend && (
               <span className={`metric-trend ${trend.direction}`}>
@@ -787,6 +844,11 @@ const styles = `
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
+}
+
+.metrics-refresh {
+  margin-left: auto;
 }
 
 .metrics-search {
@@ -1210,28 +1272,227 @@ const styles = `
   color: #f5a623;
 }
 
-.metrics-favorite-filter {
+/* Category Filter - Refined Segmented Control */
+.metrics-categories {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
-  background: var(--bg-secondary, #f5f5f5);
-  border: 1px solid var(--border-color, #e0e0e0);
-  border-radius: 6px;
-  color: var(--text-secondary, #666);
+  margin-top: 16px;
+  padding: 6px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(248, 250, 252, 0.95) 100%
+  );
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.04),
+    0 4px 12px rgba(0, 0, 0, 0.02),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  position: relative;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .metrics-categories {
+  background: linear-gradient(
+    135deg,
+    rgba(30, 35, 42, 0.95) 0%,
+    rgba(22, 27, 34, 0.98) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.3),
+    0 4px 12px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.metrics-category-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  color: var(--text-secondary, #64748b);
   font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   cursor: pointer;
+  transition:
+    color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  white-space: nowrap;
+  z-index: 1;
 }
 
-.metrics-favorite-filter:hover {
-  background: var(--bg-hover, #eaeaea);
-  color: var(--text-primary, #1a1a1a);
+.metrics-category-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: transparent;
+  transition:
+    background 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: -1;
 }
 
-.metrics-favorite-filter.active {
-  background: rgba(245, 166, 35, 0.1);
-  border-color: #f5a623;
-  color: #f5a623;
+.metrics-category-tab:hover {
+  color: var(--text-primary, #1e293b);
+}
+
+.metrics-category-tab:hover::before {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="dark"] .metrics-category-tab:hover::before {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.metrics-category-tab:active {
+  transform: scale(0.97);
+}
+
+/* Active state with category-specific colors */
+.metrics-category-tab.active {
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.metrics-category-tab.active::before {
+  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+  box-shadow:
+    0 2px 8px rgba(99, 102, 241, 0.35),
+    0 1px 2px rgba(99, 102, 241, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* Category-specific active colors */
+.metrics-category-tab[data-category="NetSuite"].active::before {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+  box-shadow:
+    0 2px 8px rgba(14, 165, 233, 0.35),
+    0 1px 2px rgba(14, 165, 233, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.metrics-category-tab[data-category="Slack Support"].active::before {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  box-shadow:
+    0 2px 8px rgba(245, 158, 11, 0.35),
+    0 1px 2px rgba(245, 158, 11, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.metrics-category-tab[data-category="Uplifts"].active::before {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  box-shadow:
+    0 2px 8px rgba(16, 185, 129, 0.35),
+    0 1px 2px rgba(16, 185, 129, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.metrics-category-tab[data-category="Favorites"].active::before {
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  box-shadow:
+    0 2px 8px rgba(245, 158, 11, 0.35),
+    0 1px 2px rgba(245, 158, 11, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* Divider between categories and favorites */
+.metrics-category-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(0, 0, 0, 0.1);
+  margin: 0 4px;
+  border-radius: 1px;
+}
+
+[data-theme="dark"] .metrics-category-divider {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* Count badge */
+.metrics-category-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-theme="dark"] .metrics-category-count {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.metrics-category-tab:hover .metrics-category-count {
+  background: rgba(0, 0, 0, 0.12);
+  transform: scale(1.05);
+}
+
+[data-theme="dark"] .metrics-category-tab:hover .metrics-category-count {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.metrics-category-tab.active .metrics-category-count {
+  background: rgba(255, 255, 255, 0.25);
+  color: inherit;
+}
+
+/* Divider dots between inactive tabs */
+.metrics-category-tab:not(:last-child):not(.active)::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.15);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.metrics-categories:hover .metrics-category-tab:not(:last-child):not(.active)::after {
+  opacity: 1;
+}
+
+[data-theme="dark"] .metrics-category-tab:not(:last-child):not(.active)::after {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Hide divider next to active tab */
+.metrics-category-tab.active + .metrics-category-tab::after,
+.metrics-category-tab:has(+ .active)::after {
+  opacity: 0 !important;
+}
+
+/* Card category badge */
+.metric-badge.category {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(79, 70, 229, 0.08) 100%);
+  color: #6366f1;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(99, 102, 241, 0.15);
+}
+
+[data-theme="dark"] .metric-badge.category {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(79, 70, 229, 0.15) 100%);
+  border-color: rgba(99, 102, 241, 0.25);
 }
 
 .spin {
