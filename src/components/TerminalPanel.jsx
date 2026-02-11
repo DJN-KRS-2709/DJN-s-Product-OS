@@ -2,15 +2,16 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { X, Plus, Terminal as TerminalIcon, Maximize2, Minimize2 } from 'lucide-react'
 import Terminal from './Terminal'
 
-let terminalIdCounter = 1
-
 const MIN_WIDTH = 300
 const MAX_WIDTH = 1200
 const DEFAULT_WIDTH = 480
 
 function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
-  const [terminals, setTerminals] = useState(() => [
-    { id: terminalIdCounter++, name: 'Terminal 1', startupCommand: 'claude' }
+  // Use a ref for the ID counter to avoid StrictMode double-invocation issues
+  // with module-level mutable state in useState initializers
+  const nextIdRef = useRef(2)
+  const [terminals, setTerminals] = useState([
+    { id: 1, name: 'Terminal 1', startupCommand: 'claude' }
   ])
   const [activeTerminalId, setActiveTerminalId] = useState(1)
   const [width, setWidth] = useState(() => {
@@ -74,7 +75,7 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
   }, [])
 
   const addTerminal = useCallback((name, startupCommand, initialPrompt) => {
-    const newId = terminalIdCounter++
+    const newId = nextIdRef.current++
     const newTerminal = {
       id: newId,
       name: name || `Terminal ${newId}`,

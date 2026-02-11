@@ -20,15 +20,17 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const pendingPromptRef = useRef(initialPrompt)
   const outputBufferRef = useRef('')
   const promptTimeoutRef = useRef(null)
-  const hasInitializedRef = useRef(false)
   const [isLoading, setIsLoading] = useState(true)
   const [connectionError, setConnectionError] = useState(null)
 
-  // Initialize terminal and WebSocket when first visible
+  // Initialize terminal and WebSocket once when first visible.
+  // Uses terminalRef.current as the guard: null means needs init, set means already alive.
+  // This works with React StrictMode (which does mount→unmount→remount in dev):
+  //   - unmount cleanup nulls terminalRef → remount correctly re-initializes
+  // And with tab switches (isVisible toggles):
+  //   - no cleanup runs → terminalRef stays set → correctly skips re-init
   useEffect(() => {
-    // Only initialize once, and only when visible (container has dimensions)
-    if (!containerRef.current || terminalRef.current || hasInitializedRef.current || !isVisible) return
-    hasInitializedRef.current = true
+    if (!containerRef.current || terminalRef.current || !isVisible) return
 
     const terminal = new XTerm({
       theme: {
@@ -67,17 +69,26 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
     terminal.loadAddon(fitAddon)
     fitAddonRef.current = fitAddon
 
-    terminal.open(containerRef.current)
+    // Set ref immediately so WebSocket onmessage can write data
+    // (xterm buffers writes before open() is called)
     terminalRef.current = terminal
 
-    // Fit after container has dimensions - multiple attempts for reliability
-    const fitTerminal = () => {
-      if (fitAddon && containerRef.current) {
-        try { fitAddon.fit() } catch {}
+    // Defer terminal.open() to next animation frame to ensure the container
+    // has been painted with its final dimensions (it may have just transitioned
+    // from display:none / width:0 to visible).
+    requestAnimationFrame(() => {
+      if (!containerRef.current) return
+      terminal.open(containerRef.current)
+
+      // Fit after xterm has rendered into the container
+      const fitTerminal = () => {
+        if (fitAddon && containerRef.current) {
+          try { fitAddon.fit() } catch {}
+        }
       }
-    }
-    setTimeout(fitTerminal, 50)
-    setTimeout(fitTerminal, 200)
+      requestAnimationFrame(fitTerminal)
+      setTimeout(fitTerminal, 100)
+    })
 
     // Handle input - send to WebSocket
     terminal.onData((data) => {
@@ -260,7 +271,12 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
     // Initial connection
     connect()
 
-    // Cleanup on unmount
+    // No cleanup here — terminal persists across tab switches.
+    // Cleanup is handled by the unmount-only effect below.
+  }, [isVisible]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Cleanup on unmount only — not on tab switches
+  useEffect(() => {
     return () => {
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current)
@@ -272,11 +288,13 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
         wsRef.current.close()
         wsRef.current = null
       }
-      terminal.dispose()
-      terminalRef.current = null
+      if (terminalRef.current) {
+        terminalRef.current.dispose()
+        terminalRef.current = null
+      }
       fitAddonRef.current = null
     }
-  }, [isVisible]) // Run when visibility changes, but hasInitializedRef ensures we only init once
+  }, [])
 
   // Handle resize when visible
   useEffect(() => {
@@ -300,7 +318,7 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
     window.addEventListener('resize', handleResize)
 
     // Fit immediately when becoming visible, then again after a short delay
-    // to ensure the container has its final dimensions after display transition
+    // to ensure the container has its final dimensions
     requestAnimationFrame(handleResize)
     const delayedFit = setTimeout(handleResize, 50)
 
