@@ -7243,7 +7243,7 @@ async function startServer() {
   }
 
   // Start server immediately - don't block on dbt or secrets
-  server.listen(PORT, () => {
+  server.listen(PORT, '127.0.0.1', () => {
     console.log(`PM OS API running at http://localhost:${PORT}`);
     console.log(`Terminal WebSocket available at ws://localhost:${PORT}/terminal`);
     console.log(`Workspace: ${WORKSPACE_ROOT || 'not configured'}`);
