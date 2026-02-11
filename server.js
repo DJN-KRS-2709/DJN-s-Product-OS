@@ -2964,11 +2964,21 @@ app.post('/api/auth/google/logout', async (req, res) => {
   res.json({ success: true });
 });
 
+// Calendar response cache (reduces API calls during polling)
+const calendarTodayCache = new Map();
+const CALENDAR_CACHE_TTL = 60000; // 60 seconds
+
 // Calendar API
 app.get('/api/calendar/today', async (req, res) => {
   const username = req.query.user || req.headers['x-pm-user'];
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
+  }
+
+  // Check cache first
+  const cached = calendarTodayCache.get(username);
+  if (cached && Date.now() - cached.timestamp < CALENDAR_CACHE_TTL) {
+    return res.json(cached.data);
   }
 
   const client = await getAuthenticatedClient(username);
@@ -2985,13 +2995,22 @@ app.get('/api/calendar/today', async (req, res) => {
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 
-    const response = await calendarApi.events.list({
-      calendarId: 'primary',
-      timeMin: startOfDay.toISOString(),
-      timeMax: endOfDay.toISOString(),
-      singleEvents: true,
-      orderBy: 'startTime'
-    });
+    // Add timeout to prevent hanging
+    const response = await withTimeout(
+      calendarApi.events.list({
+        calendarId: 'primary',
+        timeMin: startOfDay.toISOString(),
+        timeMax: endOfDay.toISOString(),
+        singleEvents: true,
+        orderBy: 'startTime'
+      }),
+      15000, // 15 second timeout
+      null
+    );
+
+    if (!response) {
+      return res.status(504).json({ error: 'Calendar API timeout' });
+    }
 
     const events = (response.data.items || []).map(event => ({
       id: event.id,
@@ -3009,7 +3028,11 @@ app.get('/api/calendar/today', async (req, res) => {
       })) : []
     }));
 
-    res.json({ events });
+    const responseData = { events };
+    // Cache the response
+    cappedSet(calendarTodayCache, username, { data: responseData, timestamp: Date.now() });
+
+    res.json(responseData);
   } catch (e) {
     console.error('Calendar API error:', e);
     if (e.code === 401) {
