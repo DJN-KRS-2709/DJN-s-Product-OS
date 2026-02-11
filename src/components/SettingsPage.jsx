@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Settings, Link2, Palette, BarChart3, Check, Loader2, RefreshCw, ExternalLink, Sun, Moon, Bell, BellOff, Eye, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, CircleDot } from 'lucide-react'
+import { Settings, Link2, Palette, BarChart3, Check, Loader2, RefreshCw, ExternalLink, Sun, Moon, Bell, BellOff, Eye, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, CircleDot, Wrench, Save, Info } from 'lucide-react'
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 
 function SettingsPage({ currentUser }) {
@@ -33,6 +33,13 @@ function SettingsPage({ currentUser }) {
           Preferences
         </button>
         <button
+          className={`settings-tab ${activeTab === 'configuration' ? 'active' : ''}`}
+          onClick={() => setActiveTab('configuration')}
+        >
+          <Wrench size={16} />
+          Configuration
+        </button>
+        <button
           className={`settings-tab ${activeTab === 'analytics' ? 'active' : ''}`}
           onClick={() => setActiveTab('analytics')}
         >
@@ -44,6 +51,7 @@ function SettingsPage({ currentUser }) {
       <div className="settings-content">
         {activeTab === 'integrations' && <IntegrationsTab currentUser={currentUser} />}
         {activeTab === 'preferences' && <PreferencesTab />}
+        {activeTab === 'configuration' && <ConfigurationTab />}
         {activeTab === 'analytics' && <AnalyticsTab currentUser={currentUser} />}
       </div>
     </div>
@@ -429,6 +437,187 @@ function PreferencesTab() {
   )
 }
 
+const CONFIG_SECTIONS = [
+  {
+    title: 'GCP & Infrastructure',
+    keys: [
+      { key: 'gcpProject', label: 'GCP Project', description: 'Google Cloud project for Secret Manager and BigQuery' },
+      { key: 'googleClientId', label: 'Google OAuth Client ID', description: 'OAuth client ID for Google Calendar integration' },
+    ]
+  },
+  {
+    title: 'Groove / Work Graph',
+    keys: [
+      { key: 'grooveServiceAccount', label: 'Service Account', description: 'GCP service account for Work Graph API authentication' },
+      { key: 'grooveOrgId', label: 'Organization ID', description: 'Groove organization ID for creating work items' },
+      { key: 'grooveParentInitiative', label: 'Parent Initiative', description: 'Default parent initiative for new DoDs (e.g. INIT-816)' },
+    ]
+  },
+  {
+    title: 'Jira',
+    keys: [
+      { key: 'jiraBaseUrl', label: 'Instance URL', description: 'Base URL for your Jira Cloud instance' },
+    ]
+  },
+  {
+    title: 'Data & Metrics',
+    keys: [
+      { key: 'dbtRepo', label: 'dbt Git Repository', description: 'Git SSH URL for the dbt metrics project' },
+      { key: 'dbtRepoUrl', label: 'dbt Repository URL', description: 'Web URL for linking to dbt project (shown in UI)' },
+      { key: 'netsuiteServiceAccount', label: 'Netsuite Service Account', description: 'GCP service account for Netsuite Gateway access' },
+    ]
+  },
+]
+
+function ConfigurationTab() {
+  const [config, setConfig] = useState(null)
+  const [edits, setEdits] = useState({})
+  const [saving, setSaving] = useState(false)
+  const [saveResult, setSaveResult] = useState(null)
+
+  useEffect(() => {
+    fetch('/api/config')
+      .then(r => r.json())
+      .then(data => setConfig(data))
+      .catch(e => console.error('Failed to load config:', e))
+  }, [])
+
+  const hasChanges = Object.keys(edits).length > 0
+
+  const handleChange = (key, value) => {
+    const original = config[key]?.value || ''
+    if (value === original) {
+      const next = { ...edits }
+      delete next[key]
+      setEdits(next)
+    } else {
+      setEdits({ ...edits, [key]: value })
+    }
+    setSaveResult(null)
+  }
+
+  const handleSave = async () => {
+    setSaving(true)
+    setSaveResult(null)
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(edits),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setSaveResult({ error: data.error })
+      } else {
+        setSaveResult(data)
+        setEdits({})
+        // Refresh config
+        const updated = await fetch('/api/config').then(r => r.json())
+        setConfig(updated)
+      }
+    } catch (e) {
+      setSaveResult({ error: e.message })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!config) {
+    return (
+      <div className="settings-section">
+        <div className="analytics-loading">
+          <Loader2 className="spin" size={24} />
+          Loading configuration...
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="settings-section">
+      <div className="config-header">
+        <div>
+          <h2>Configuration</h2>
+          <p className="settings-section-desc">
+            Manage service endpoints, project IDs, and integration settings. Values set via environment variables take precedence and cannot be edited here.
+          </p>
+        </div>
+      </div>
+
+      {CONFIG_SECTIONS.map(section => (
+        <div key={section.title} className="config-section-group">
+          <h3 className="config-group-title">{section.title}</h3>
+          {section.keys.map(({ key, label, description }) => {
+            const entry = config[key]
+            if (!entry) return null
+            const isEnv = entry.envOverridden
+            const currentValue = edits[key] !== undefined ? edits[key] : entry.value
+
+            return (
+              <div key={key} className="preference-row">
+                <div className="preference-info">
+                  <h3>
+                    {label}
+                    {isEnv && <span className="config-env-badge">ENV</span>}
+                    {entry.reload === 'restart' && !isEnv && (
+                      <span className="config-restart-badge" title="Changes require server restart">restart</span>
+                    )}
+                  </h3>
+                  <p>{description}</p>
+                </div>
+                <div className="preference-control config-input-control">
+                  <input
+                    type="text"
+                    className="form-input config-value-input"
+                    value={currentValue}
+                    onChange={(e) => handleChange(key, e.target.value)}
+                    disabled={isEnv}
+                    placeholder={entry.source === 'default' ? `Default: ${entry.value}` : ''}
+                    title={isEnv ? `Set via ${key} environment variable` : ''}
+                  />
+                  {entry.source !== 'default' && !isEnv && edits[key] === undefined && (
+                    <span className="config-source-label">{entry.source}</span>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ))}
+
+      {/* Save bar */}
+      {(hasChanges || saveResult) && (
+        <div className="config-save-bar">
+          {saveResult?.error && (
+            <div className="form-error">
+              <AlertCircle size={14} />
+              {saveResult.error}
+            </div>
+          )}
+          {saveResult?.success && !saveResult.needsRestart && (
+            <div className="form-success">
+              <Check size={14} />
+              Configuration saved
+            </div>
+          )}
+          {saveResult?.success && saveResult.needsRestart && (
+            <div className="config-restart-banner">
+              <Info size={14} />
+              Configuration saved. Restart the server to apply changes to: {saveResult.restartKeys.join(', ')}
+            </div>
+          )}
+          {hasChanges && (
+            <button className="btn-primary-sm config-save-btn" onClick={handleSave} disabled={saving}>
+              {saving ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+              Save changes
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function AnalyticsTab({ currentUser }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -638,6 +827,8 @@ const styles = `
 .settings-page {
   padding: 24px;
   max-width: 1000px;
+  height: 100%;
+  overflow-y: auto;
 }
 
 .settings-header {
@@ -1206,6 +1397,105 @@ const styles = `
 
 .btn-small:hover {
   background: var(--bg-tertiary);
+}
+
+/* Configuration tab */
+.config-header {
+  margin-bottom: 20px;
+}
+
+.config-section-group {
+  margin-bottom: 24px;
+}
+
+.config-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin: 0 0 10px 0;
+}
+
+.config-input-control {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.config-value-input {
+  width: 320px;
+  font-family: 'SF Mono', Monaco, monospace;
+  font-size: 12px;
+}
+
+.config-value-input:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.config-env-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin-left: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(9, 105, 218, 0.12);
+  color: var(--accent-blue);
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.config-restart-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin-left: 8px;
+  font-size: 10px;
+  font-weight: 500;
+  background: rgba(207, 106, 0, 0.1);
+  color: var(--accent-amber);
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.config-source-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.config-save-bar {
+  position: sticky;
+  bottom: 0;
+  padding: 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--bg-primary);
+  border-top: 1px solid var(--border-color);
+  margin-top: 12px;
+}
+
+.config-save-btn {
+  padding: 8px 16px;
+}
+
+.config-restart-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(207, 106, 0, 0.1);
+  border: 1px solid rgba(207, 106, 0, 0.2);
+  border-radius: 6px;
+  color: var(--accent-amber);
+  font-size: 13px;
+  width: 100%;
+  box-sizing: border-box;
 }
 `
 
