@@ -5652,6 +5652,527 @@ a.nav-item {
   font-size: 14px;
 }
 
+/* Text-to-diagram tabs */
+.t2d-tabs button {
+  background: none;
+  border: none;
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s;
+}
+
+.t2d-tabs button:hover {
+  color: var(--text-primary);
+}
+
+.t2d-tabs button.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent-blue);
+}
+
+/* Bet selector UI */
+.t2d-bet-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.t2d-bet-selector .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.t2d-bet-selector .form-group > label {
+  font-weight: 500;
+  font-size: 0.875rem;
+  color: var(--text-color);
+}
+
+.t2d-bet-selector select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.t2d-bet-selector select:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.t2d-bet-selector select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.t2d-bet-selector .checkbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-left: 0.25rem;
+}
+
+.t2d-bet-selector .checkbox-group label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: normal;
+  font-size: 0.875rem;
+  cursor: pointer;
+  color: var(--text-color);
+}
+
+.t2d-bet-selector .checkbox-group input[type="checkbox"] {
+  cursor: pointer;
+  accent-color: var(--accent-blue);
+}
+
+.t2d-generate-bet-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--accent-blue);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-weight: 500;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: opacity 0.2s, background 0.2s;
+}
+
+.t2d-generate-bet-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.t2d-generate-bet-btn:not(:disabled):hover {
+  background: var(--accent-blue-hover, #2563eb);
+}
+
+.t2d-bet-selector .t2d-mermaid-code {
+  flex: 1;
+  min-height: 150px;
+  margin-top: 0.5rem;
+}
+
+.t2d-bet-selector .t2d-code-editor {
+  min-height: 120px;
+}
+
+/* Wireframe to Code styles */
+.t2d-generate-code-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 24px;
+  margin-top: 16px;
+  background: var(--accent-blue);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.t2d-generate-code-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.t2d-generate-code-btn:not(:disabled):hover {
+  opacity: 0.9;
+}
+
+.w2c-code-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.w2c-code-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.w2c-code-tabs button {
+  padding: 6px 16px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.w2c-code-tabs button:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.w2c-code-tabs button.active {
+  background: var(--accent-blue);
+  color: white;
+}
+
+.w2c-code-editor {
+  flex: 1;
+  padding: 16px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  border: none;
+  resize: none;
+  white-space: pre;
+  overflow: auto;
+}
+
+.w2c-actions {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-color);
+}
+
+.w2c-actions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--accent-blue);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.w2c-actions button:hover {
+  opacity: 0.9;
+}
+
+.w2c-actions button:last-child {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.w2c-actions button:last-child:hover {
+  background: var(--border-color);
+}
+
+.w2c-preview-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: white;
+}
+
+/* Wireframe-to-Code toolbar button states */
+.excalidraw-toolbar-btn.active {
+  background: var(--accent-blue);
+  color: white;
+  border-color: var(--accent-blue);
+}
+
+.excalidraw-toolbar-btn.active:hover {
+  opacity: 0.9;
+}
+
+.excalidraw-toolbar-btn.generating {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.w2c-cancel-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 2px;
+  border-radius: 4px;
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+
+.w2c-cancel-x:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Wireframe-to-Code toolbar button (in Excalidraw canvas toolbar) */
+.w2c-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.w2c-toolbar-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.w2c-toolbar-btn:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.w2c-toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.w2c-toolbar-btn.convert {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: white;
+}
+
+.w2c-toolbar-btn.convert:hover:not(:disabled) {
+  background: var(--accent-blue);
+  opacity: 0.9;
+}
+
+.w2c-toolbar-btn.cancel {
+  padding: 8px;
+  background: var(--bg-tertiary);
+}
+
+.w2c-toolbar-btn.generating {
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+}
+
+/* Wireframe-to-Code results panel (full-screen overlay) */
+.w2c-results-panel {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--bg-primary);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+}
+
+.w2c-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.w2c-results-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.w2c-results-content {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+.w2c-code-pane {
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-color);
+}
+
+.w2c-preview-pane {
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+}
+
+.w2c-preview-header {
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.w2c-code-pane-header {
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+/* Wireframe-to-Code refinement input */
+.w2c-refine-bar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-color);
+}
+
+.w2c-refine-input {
+  flex: 1;
+  padding: 8px 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.w2c-refine-input:focus {
+  border-color: var(--accent-blue);
+}
+
+.w2c-refine-input:disabled {
+  opacity: 0.6;
+}
+
+.w2c-refine-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  background: var(--accent-blue);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: opacity 0.15s;
+  flex-shrink: 0;
+}
+
+.w2c-refine-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.w2c-refine-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.w2c-refine-error {
+  padding: 6px 12px;
+  background: rgba(207, 34, 46, 0.1);
+  color: var(--accent-red);
+  font-size: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+/* Wireframe-to-Code sketch + preview split */
+.w2c-preview-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.w2c-sketch-section {
+  flex: 0 0 auto;
+  max-height: 35%;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.w2c-sketch-image {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: var(--bg-tertiary);
+}
+
+.w2c-sketch-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: white;
+}
+
+.w2c-generated-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Wireframe-to-Code error toast */
+.w2c-error-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: rgba(244, 67, 54, 0.95);
+  color: white;
+  border-radius: 8px;
+  font-size: 13px;
+  box-shadow: var(--shadow-lg);
+  z-index: 1001;
+  animation: w2c-toast-in 0.2s ease;
+}
+
+@keyframes w2c-toast-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(10px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
 /* Shared diagram viewing */
 .shared-diagram-header {
   display: flex;

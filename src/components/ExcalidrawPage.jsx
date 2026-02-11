@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film, Loader2, X, Sparkles, Share2, Copy, Check, Link, ExternalLink } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, Trash2, ChevronLeft, ChevronRight, Download, Plus, GripVertical, Film, Loader2, X, Sparkles, Share2, Copy, Check, Link, ExternalLink, Code } from 'lucide-react'
 import * as d3 from 'd3'
 import { encode } from 'modern-gif'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, horizontalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useLocalDiagrams } from '../hooks/useLocalDiagrams'
+import { useHandleLibrary } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 
 // Dynamically import Excalidraw to prevent issues (uses browser APIs)
@@ -279,6 +280,43 @@ function SortablePhaseItem({ phase, index, isActive, onSelect, onDelete }) {
   )
 }
 
+// Wireframe-to-code toolbar button (rendered in Excalidraw's top-right UI)
+function WireframeToCodeButton({ mode, hasSelection, onActivate, onConvert, onCancel }) {
+  if (mode === 'generating') {
+    return (
+      <button className="w2c-toolbar-btn generating" disabled>
+        <Loader2 className="spinner" size={14} />
+        <span>Generating...</span>
+      </button>
+    )
+  }
+  if (mode === 'selecting') {
+    return (
+      <div className="w2c-toolbar-group">
+        <button
+          className={`w2c-toolbar-btn ${hasSelection ? 'convert' : ''}`}
+          onClick={onConvert}
+          disabled={!hasSelection}
+          title={hasSelection ? 'Convert selected to code' : 'Select elements first'}
+        >
+          <Code size={14} />
+          <span>{hasSelection ? 'Convert Selected' : 'Select elements...'}</span>
+        </button>
+        <button className="w2c-toolbar-btn cancel" onClick={onCancel}>
+          <X size={12} />
+        </button>
+      </div>
+    )
+  }
+  if (mode === 'results') return null
+  return (
+    <button className="w2c-toolbar-btn" onClick={onActivate} title="Convert wireframe to code">
+      <Code size={14} />
+      <span>Wireframe to Code</span>
+    </button>
+  )
+}
+
 function ExcalidrawPage() {
   const [theme, setTheme] = useState(() => {
     return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
@@ -308,6 +346,32 @@ function ExcalidrawPage() {
   const [previewElements, setPreviewElements] = useState(null)
   const [previewFiles, setPreviewFiles] = useState(null)
   const mermaidDebounceRef = useRef(null)
+
+  // Bet-to-diagram state
+  const [activeT2DTab, setActiveT2DTab] = useState('text') // 'text' | 'bet' | 'wireframe'
+  const [availableBets, setAvailableBets] = useState([])
+
+  // Wireframe-to-code state
+  const [generatedHTML, setGeneratedHTML] = useState('')
+  const [generatedCSS, setGeneratedCSS] = useState('')
+  const [activeCodeTab, setActiveCodeTab] = useState('html') // 'html' | 'css'
+  const [w2cError, setW2CError] = useState(null)
+  const [codeCopied, setCodeCopied] = useState(false)
+  const [w2cMode, setW2cMode] = useState('idle') // 'idle' | 'selecting' | 'generating' | 'results'
+  const [w2cSketchImage, setW2cSketchImage] = useState(null) // base64 PNG of the original sketch
+  const [w2cRefinePrompt, setW2cRefinePrompt] = useState('')
+  const [w2cRefining, setW2cRefining] = useState(false)
+  const [w2cHasSelection, setW2cHasSelection] = useState(false)
+  const [selectedDomain, setSelectedDomain] = useState('')
+  const [selectedBet, setSelectedBet] = useState('')
+  const [selectedFiles, setSelectedFiles] = useState({
+    hypothesis: true,
+    prd: true,
+    problem_frame: true,
+    evidence: false,
+    status: false
+  })
+  const [diagramType, setDiagramType] = useState('problem-solution')
 
   // Share dialog state
   const [showShareDialog, setShowShareDialog] = useState(false)
@@ -389,9 +453,21 @@ function ExcalidrawPage() {
       })
   }, [sharedDiagramId])
 
-  // Handle Excalidraw changes - persist to localStorage
+  // Load bets when text-to-diagram panel opens
+  useEffect(() => {
+    if (showTextToDiagram && activeT2DTab === 'bet' && availableBets.length === 0) {
+      fetch('/api/bets')
+        .then(res => res.json())
+        .then(bets => setAvailableBets(bets))
+        .catch(err => console.error('Failed to load bets:', err))
+    }
+  }, [showTextToDiagram, activeT2DTab, availableBets.length])
+
+  // Handle Excalidraw changes - persist to localStorage + track selection
   const handleExcalidrawChange = useCallback((elements, appState, files) => {
     saveDiagramContent(elements, appState, files)
+    const hasSelection = Object.keys(appState.selectedElementIds || {}).length > 0
+    setW2cHasSelection(hasSelection)
   }, [saveDiagramContent])
 
   // Handle tab reordering
@@ -414,10 +490,12 @@ function ExcalidrawPage() {
         alert('No elements to add. Draw something first!')
         return
       }
-      // Export to SVG
-      const svg = await excalidrawAPI.exportToSvg({
+      // Export to SVG (standalone export in @excalidraw/excalidraw v0.18.x)
+      const { exportToSvg } = await import('@excalidraw/excalidraw')
+      const svg = await exportToSvg({
         elements,
         appState: { exportBackground: true },
+        files: excalidrawAPI.getFiles(),
       })
       const svgString = new XMLSerializer().serializeToString(svg)
       const thumbnail = generateThumbnail(svgString)
@@ -441,6 +519,36 @@ function ExcalidrawPage() {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => observer.disconnect()
   }, [])
+
+  // Library persistence — save/load from server
+  const libraryAdapter = useMemo(() => ({
+    async load() {
+      try {
+        const res = await fetch('/api/excalidraw/library')
+        if (!res.ok) return null
+        const data = await res.json()
+        return { libraryItems: data.libraryItems || [] }
+      } catch {
+        return null
+      }
+    },
+    async save(libraryData) {
+      try {
+        await fetch('/api/excalidraw/library', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(libraryData),
+        })
+      } catch (err) {
+        console.error('Failed to save library:', err)
+      }
+    },
+  }), [])
+
+  useHandleLibrary({
+    excalidrawAPI,
+    adapter: libraryAdapter,
+  })
 
   // Close export menu when clicking outside
   useEffect(() => {
@@ -510,6 +618,204 @@ function ExcalidrawPage() {
       offsetY: (CANVAS_HEIGHT - scaledHeight) / 2 - (vbMinY - padding) * scale
     }
   }, [phases])
+
+  // Computed values for bet selector
+  const domains = useMemo(() => {
+    const uniqueDomains = [...new Set(availableBets.map(b => b.domain))]
+    return uniqueDomains.sort()
+  }, [availableBets])
+
+  const betsForDomain = useMemo(() => {
+    if (!selectedDomain) return []
+    return availableBets.filter(b => b.domain === selectedDomain)
+  }, [availableBets, selectedDomain])
+
+  // Handler to generate diagram from bet
+  const handleGenerateFromBet = useCallback(async () => {
+    if (!selectedDomain || !selectedBet) return
+
+    setIsGenerating(true)
+    setGenerateError(null)
+
+    try {
+      const response = await fetch('/api/excalidraw/bet-to-diagram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domain: selectedDomain,
+          bet: selectedBet,
+          files: Object.keys(selectedFiles).filter(k => selectedFiles[k]),
+          diagramType
+        })
+      })
+
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Generation failed')
+
+      setGeneratedMermaid(data.mermaid)
+      setConversationHistory([
+        { role: 'user', content: `Generate ${diagramType.replace('-', ' ')} diagram from bet: ${selectedBet}` },
+        { role: 'assistant', content: 'Generated diagram from bet documentation.' }
+      ])
+
+      // Convert to Excalidraw elements for preview
+      const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
+        import('@excalidraw/mermaid-to-excalidraw'),
+        import('@excalidraw/excalidraw')
+      ])
+      const { elements: skeletons, files } = await parseMermaidToExcalidraw(data.mermaid, { fontSize: 16 })
+      const elements = convertToExcalidrawElements(skeletons)
+      setPreviewElements(elements)
+      setPreviewFiles(files)
+    } catch (err) {
+      console.error('Bet-to-diagram failed:', err)
+      setGenerateError(err.message)
+    } finally {
+      setIsGenerating(false)
+    }
+  }, [selectedDomain, selectedBet, selectedFiles, diagramType])
+
+  // Download generated code as HTML file
+  const downloadGeneratedCode = useCallback(() => {
+    const blob = new Blob([generatedHTML], { type: 'text/html' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'wireframe-generated.html'
+    a.click()
+    URL.revokeObjectURL(url)
+  }, [generatedHTML])
+
+  // Copy code to clipboard
+  const copyGeneratedCode = useCallback(() => {
+    navigator.clipboard.writeText(generatedHTML)
+    setCodeCopied(true)
+    setTimeout(() => setCodeCopied(false), 2000)
+  }, [generatedHTML])
+
+  // Handle wireframe-to-code from selected elements (toolbar flow)
+  const handleWireframeToCode = useCallback(async () => {
+    if (!excalidrawAPI) return
+    const appState = excalidrawAPI.getAppState()
+    const selectedIds = appState.selectedElementIds || {}
+    if (Object.keys(selectedIds).length === 0) return
+
+    setW2cMode('generating')
+    setW2CError(null)
+
+    try {
+      const allElements = excalidrawAPI.getSceneElements()
+      // Include directly selected elements + bound text elements (text inside shapes)
+      // and frames containing selected elements
+      const selectedIdSet = new Set(Object.keys(selectedIds))
+      const selectedElements = allElements.filter(el =>
+        selectedIdSet.has(el.id) ||
+        (el.containerId && selectedIdSet.has(el.containerId)) ||
+        (el.frameId && selectedIdSet.has(el.frameId))
+      )
+      if (selectedElements.length === 0) throw new Error('No elements selected')
+
+      const { exportToBlob } = await import('@excalidraw/excalidraw')
+      const blob = await exportToBlob({
+        elements: selectedElements,
+        appState: { exportBackground: true, viewBackgroundColor: '#ffffff' },
+        files: excalidrawAPI.getFiles(),
+        mimeType: 'image/png',
+      })
+
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onloadend = () => resolve(reader.result)
+        reader.onerror = reject
+        reader.readAsDataURL(blob)
+      })
+
+      setW2cSketchImage(base64)
+
+      // Stream the response for progressive rendering
+      setGeneratedHTML('')
+      setW2cMode('results')
+
+      const response = await fetch('/api/excalidraw/wireframe-to-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: base64 }),
+      })
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}))
+        throw new Error(errData.error || 'Generation failed')
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let streamedContent = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop()
+
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed || !trimmed.startsWith('data: ')) continue
+          try {
+            const data = JSON.parse(trimmed.slice(6))
+            if (data.error) throw new Error(data.error)
+            if (data.delta) {
+              streamedContent += data.delta
+              // Show raw streamed content in the code editor
+              setGeneratedHTML(streamedContent)
+            }
+            if (data.done && data.html) {
+              // Final parsed HTML replaces the raw stream
+              setGeneratedHTML(data.html)
+            }
+          } catch (e) {
+            if (e.message && !e.message.includes('JSON')) throw e
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Wireframe-to-code error:', err)
+      setW2CError(err.message)
+      setW2cMode('selecting')
+    }
+  }, [excalidrawAPI])
+
+  // Refine generated code via follow-up prompt
+  const handleW2cRefine = useCallback(async () => {
+    if (!w2cRefinePrompt.trim() || !generatedHTML) return
+
+    setW2cRefining(true)
+    setW2CError(null)
+
+    try {
+      const response = await fetch('/api/excalidraw/wireframe-to-code/refine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentHtml: generatedHTML,
+          prompt: w2cRefinePrompt.trim(),
+          image: w2cSketchImage,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Refinement failed')
+
+      setGeneratedHTML(data.html)
+      setW2cRefinePrompt('')
+    } catch (err) {
+      console.error('Wireframe refine error:', err)
+      setW2CError(err.message)
+    } finally {
+      setW2cRefining(false)
+    }
+  }, [w2cRefinePrompt, generatedHTML, w2cSketchImage])
 
   // Add phase from clipboard
   const addPhaseFromClipboard = useCallback(async () => {
@@ -1054,6 +1360,30 @@ render(0);
           <span>Generate</span>
         </button>
         <button
+          className={`excalidraw-toolbar-btn ${w2cMode === 'selecting' ? 'active' : ''} ${w2cMode === 'generating' ? 'generating' : ''}`}
+          onClick={() => {
+            if (w2cMode === 'idle') {
+              setW2cMode('selecting')
+            } else if (w2cMode === 'selecting') {
+              if (w2cHasSelection) handleWireframeToCode()
+            }
+          }}
+          disabled={w2cMode === 'generating'}
+          title={w2cMode === 'selecting' ? (w2cHasSelection ? 'Convert selected elements to code' : 'Select elements on canvas first') : 'Convert wireframe to code'}
+        >
+          {w2cMode === 'generating' ? <Loader2 className="spinner" size={14} /> : <Code size={14} />}
+          <span>{w2cMode === 'selecting' ? (w2cHasSelection ? 'Convert Selected' : 'Select elements...') : w2cMode === 'generating' ? 'Generating...' : 'Wireframe to Code'}</span>
+          {w2cMode === 'selecting' && (
+            <span
+              className="w2c-cancel-x"
+              onClick={(e) => { e.stopPropagation(); setW2cMode('idle'); setW2CError(null) }}
+              title="Cancel"
+            >
+              <X size={12} />
+            </span>
+          )}
+        </button>
+        <button
           className="excalidraw-toolbar-btn"
           onClick={() => setShowShareDialog(true)}
           title="Share diagram"
@@ -1081,6 +1411,11 @@ render(0);
               }}
               onChange={handleExcalidrawChange}
               theme={theme}
+              libraryReturnUrl={window.location.href}
+              onLibraryChange={(items) => {
+                // Handled by useHandleLibrary adapter, but log for debugging
+                console.log(`Library updated: ${items.length} items`)
+              }}
               UIOptions={{
                 canvasActions: {
                   loadScene: true,
@@ -1190,7 +1525,18 @@ render(0);
         <div className="text-to-diagram-panel">
           <div className="t2d-header">
             <div className="t2d-tabs">
-              <span className="t2d-tab active">Text to diagram <span className="t2d-badge">AI</span></span>
+              <button
+                className={`t2d-tab ${activeT2DTab === 'text' ? 'active' : ''}`}
+                onClick={() => setActiveT2DTab('text')}
+              >
+                Text to diagram <span className="t2d-badge">AI</span>
+              </button>
+              <button
+                className={`t2d-tab ${activeT2DTab === 'bet' ? 'active' : ''}`}
+                onClick={() => setActiveT2DTab('bet')}
+              >
+                From Bet <span className="t2d-badge">AI</span>
+              </button>
             </div>
             <button
               className="t2d-close"
@@ -1202,6 +1548,9 @@ render(0);
                 setTextPrompt('')
                 setPreviewElements(null)
                 setPreviewFiles(null)
+                setActiveT2DTab('text')
+                setSelectedDomain('')
+                setSelectedBet('')
               }}
             >
               <X size={18} />
@@ -1209,27 +1558,113 @@ render(0);
           </div>
 
           <div className="t2d-content">
-            {/* Left: Mermaid code */}
+            {/* Left: Bet selector or Mermaid code */}
             <div className="t2d-code-panel">
-              {conversationHistory.length === 0 && !generatedMermaid ? (
-                <div className="t2d-empty-state">
-                  <Sparkles size={32} />
-                  <h3>Describe your diagram</h3>
-                  <p>Tell me what you want to visualize and I'll generate a diagram for you.</p>
-                </div>
-              ) : (
-                <>
-                  <div className="t2d-conversation">
-                    {conversationHistory.map((msg, idx) => (
-                      <div key={idx} className={`t2d-message ${msg.role}`}>
-                        {msg.role === 'user' ? (
-                          <p>{msg.content}</p>
-                        ) : (
-                          <p>{msg.content}</p>
-                        )}
-                      </div>
-                    ))}
+              {activeT2DTab === 'bet' ? (
+                /* Bet selector UI */
+                <div className="t2d-bet-selector">
+                  <div className="form-group">
+                    <label>Domain</label>
+                    <select
+                      value={selectedDomain}
+                      onChange={(e) => {
+                        setSelectedDomain(e.target.value)
+                        setSelectedBet('')
+                      }}
+                    >
+                      <option value="">Select domain...</option>
+                      {domains.map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
                   </div>
+
+                  <div className="form-group">
+                    <label>Bet</label>
+                    <select
+                      value={selectedBet}
+                      onChange={(e) => setSelectedBet(e.target.value)}
+                      disabled={!selectedDomain}
+                    >
+                      <option value="">Select bet...</option>
+                      {betsForDomain.map(b => <option key={b.name} value={b.name}>{b.name}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label>Include Files</label>
+                    <div className="checkbox-group">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedFiles.hypothesis}
+                          onChange={(e) => setSelectedFiles(prev => ({ ...prev, hypothesis: e.target.checked }))}
+                        /> Hypothesis
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedFiles.prd}
+                          onChange={(e) => setSelectedFiles(prev => ({ ...prev, prd: e.target.checked }))}
+                        /> PRD
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedFiles.problem_frame}
+                          onChange={(e) => setSelectedFiles(prev => ({ ...prev, problem_frame: e.target.checked }))}
+                        /> Problem Frame
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedFiles.evidence}
+                          onChange={(e) => setSelectedFiles(prev => ({ ...prev, evidence: e.target.checked }))}
+                        /> Evidence
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedFiles.status}
+                          onChange={(e) => setSelectedFiles(prev => ({ ...prev, status: e.target.checked }))}
+                        /> Status
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label>Diagram Type</label>
+                    <select
+                      value={diagramType}
+                      onChange={(e) => setDiagramType(e.target.value)}
+                    >
+                      <option value="problem-solution">Problem/Solution Map</option>
+                      <option value="user-flow">User Flow</option>
+                      <option value="architecture">System Architecture</option>
+                      <option value="stakeholder-map">Stakeholder Map</option>
+                      <option value="timeline">Timeline/Phases</option>
+                      <option value="decision-tree">Decision Tree</option>
+                    </select>
+                  </div>
+
+                  <button
+                    className="t2d-generate-bet-btn"
+                    onClick={handleGenerateFromBet}
+                    disabled={!selectedBet || isGenerating}
+                  >
+                    {isGenerating ? (
+                      <>
+                        <Loader2 className="spinner" size={16} />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles size={16} />
+                        Generate Diagram
+                      </>
+                    )}
+                  </button>
+
+                  {generateError && <div className="t2d-error">{generateError}</div>}
+
                   {generatedMermaid && (
                     <div className="t2d-mermaid-code">
                       <div className="t2d-code-header">
@@ -1241,7 +1676,6 @@ render(0);
                         onChange={(e) => {
                           const newMermaid = e.target.value
                           setGeneratedMermaid(newMermaid)
-                          // Debounced re-render preview on edit
                           if (mermaidDebounceRef.current) {
                             clearTimeout(mermaidDebounceRef.current)
                           }
@@ -1264,7 +1698,64 @@ render(0);
                       />
                     </div>
                   )}
-                </>
+                </div>
+              ) : (
+                /* Text input UI */
+                conversationHistory.length === 0 && !generatedMermaid ? (
+                  <div className="t2d-empty-state">
+                    <Sparkles size={32} />
+                    <h3>Describe your diagram</h3>
+                    <p>Tell me what you want to visualize and I'll generate a diagram for you.</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="t2d-conversation">
+                      {conversationHistory.map((msg, idx) => (
+                        <div key={idx} className={`t2d-message ${msg.role}`}>
+                          {msg.role === 'user' ? (
+                            <p>{msg.content}</p>
+                          ) : (
+                            <p>{msg.content}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    {generatedMermaid && (
+                      <div className="t2d-mermaid-code">
+                        <div className="t2d-code-header">
+                          <span>Mermaid</span>
+                        </div>
+                        <textarea
+                          className="t2d-code-editor"
+                          value={generatedMermaid}
+                          onChange={(e) => {
+                            const newMermaid = e.target.value
+                            setGeneratedMermaid(newMermaid)
+                            // Debounced re-render preview on edit
+                            if (mermaidDebounceRef.current) {
+                              clearTimeout(mermaidDebounceRef.current)
+                            }
+                            mermaidDebounceRef.current = setTimeout(async () => {
+                              try {
+                                const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
+                                  import('@excalidraw/mermaid-to-excalidraw'),
+                                  import('@excalidraw/excalidraw')
+                                ])
+                                const { elements: skeletons, files } = await parseMermaidToExcalidraw(newMermaid, { fontSize: 16 })
+                                const elements = convertToExcalidrawElements(skeletons)
+                                setPreviewElements(elements)
+                                setPreviewFiles(files)
+                              } catch {
+                                // Ignore parse errors while typing
+                              }
+                            }, 500)
+                          }}
+                          spellCheck={false}
+                        />
+                      </div>
+                    )}
+                  </>
+                )
               )}
             </div>
 
@@ -1288,78 +1779,80 @@ render(0);
             </div>
           </div>
 
-          {/* Input area */}
-          <div className="t2d-input-area">
-            <div className="t2d-input-container">
-              <input
-                type="text"
-                className="t2d-input"
-                placeholder={generatedMermaid ? "Continue refining your diagram..." : "Describe the diagram you want to create..."}
-                value={textPrompt}
-                onChange={(e) => setTextPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && textPrompt.trim() && !isGenerating) {
-                    e.preventDefault()
-                    document.getElementById('t2d-generate-btn')?.click()
-                  }
-                }}
-                disabled={isGenerating}
-              />
-              <button
-                id="t2d-generate-btn"
-                className="t2d-send-btn"
-                disabled={isGenerating || !textPrompt.trim()}
-                onClick={async () => {
-                  if (!textPrompt.trim()) return
-                  setIsGenerating(true)
-                  setGenerateError(null)
+          {/* Input area - only show for text tab */}
+          {activeT2DTab === 'text' && (
+            <div className="t2d-input-area">
+              <div className="t2d-input-container">
+                <input
+                  type="text"
+                  className="t2d-input"
+                  placeholder={generatedMermaid ? "Continue refining your diagram..." : "Describe the diagram you want to create..."}
+                  value={textPrompt}
+                  onChange={(e) => setTextPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && textPrompt.trim() && !isGenerating) {
+                      e.preventDefault()
+                      document.getElementById('t2d-generate-btn')?.click()
+                    }
+                  }}
+                  disabled={isGenerating}
+                />
+                <button
+                  id="t2d-generate-btn"
+                  className="t2d-send-btn"
+                  disabled={isGenerating || !textPrompt.trim()}
+                  onClick={async () => {
+                    if (!textPrompt.trim()) return
+                    setIsGenerating(true)
+                    setGenerateError(null)
 
-                  // Add user message to history
-                  const userMessage = { role: 'user', content: textPrompt }
-                  setConversationHistory(prev => [...prev, userMessage])
-                  const currentPrompt = textPrompt
-                  setTextPrompt('')
+                    // Add user message to history
+                    const userMessage = { role: 'user', content: textPrompt }
+                    setConversationHistory(prev => [...prev, userMessage])
+                    const currentPrompt = textPrompt
+                    setTextPrompt('')
 
-                  try {
-                    // Include conversation context for refinements
-                    const fullPrompt = generatedMermaid
-                      ? `Current Mermaid diagram:\n${generatedMermaid}\n\nUser request: ${currentPrompt}`
-                      : currentPrompt
+                    try {
+                      // Include conversation context for refinements
+                      const fullPrompt = generatedMermaid
+                        ? `Current Mermaid diagram:\n${generatedMermaid}\n\nUser request: ${currentPrompt}`
+                        : currentPrompt
 
-                    const response = await fetch('/api/excalidraw/text-to-diagram', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ prompt: fullPrompt }),
-                    })
-                    const data = await response.json()
-                    if (!response.ok) throw new Error(data.error || 'Generation failed')
+                      const response = await fetch('/api/excalidraw/text-to-diagram', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ prompt: fullPrompt }),
+                      })
+                      const data = await response.json()
+                      if (!response.ok) throw new Error(data.error || 'Generation failed')
 
-                    setGeneratedMermaid(data.mermaid)
-                    setConversationHistory(prev => [...prev, { role: 'assistant', content: 'Generated diagram updated.' }])
+                      setGeneratedMermaid(data.mermaid)
+                      setConversationHistory(prev => [...prev, { role: 'assistant', content: 'Generated diagram updated.' }])
 
-                    // Parse and preview
-                    const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
-                      import('@excalidraw/mermaid-to-excalidraw'),
-                      import('@excalidraw/excalidraw')
-                    ])
-                    const { elements: skeletons, files } = await parseMermaidToExcalidraw(data.mermaid, { fontSize: 16 })
-                    const elements = convertToExcalidrawElements(skeletons)
-                    setPreviewElements(elements)
-                    setPreviewFiles(files)
-                  } catch (err) {
-                    console.error('Text-to-diagram failed:', err)
-                    setGenerateError(err.message)
-                    setConversationHistory(prev => [...prev, { role: 'assistant', content: `Error: ${err.message}` }])
-                  } finally {
-                    setIsGenerating(false)
-                  }
-                }}
-              >
-                {isGenerating ? <Loader2 className="spinner" size={18} /> : <Sparkles size={18} />}
-              </button>
+                      // Parse and preview
+                      const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
+                        import('@excalidraw/mermaid-to-excalidraw'),
+                        import('@excalidraw/excalidraw')
+                      ])
+                      const { elements: skeletons, files } = await parseMermaidToExcalidraw(data.mermaid, { fontSize: 16 })
+                      const elements = convertToExcalidrawElements(skeletons)
+                      setPreviewElements(elements)
+                      setPreviewFiles(files)
+                    } catch (err) {
+                      console.error('Text-to-diagram failed:', err)
+                      setGenerateError(err.message)
+                      setConversationHistory(prev => [...prev, { role: 'assistant', content: `Error: ${err.message}` }])
+                    } finally {
+                      setIsGenerating(false)
+                    }
+                  }}
+                >
+                  {isGenerating ? <Loader2 className="spinner" size={18} /> : <Sparkles size={18} />}
+                </button>
+              </div>
+              {generateError && <div className="t2d-error">{generateError}</div>}
             </div>
-            {generateError && <div className="t2d-error">{generateError}</div>}
-          </div>
+          )}
 
           {/* Footer with Insert button */}
           <div className="t2d-footer">
@@ -1383,12 +1876,95 @@ render(0);
                   setTextPrompt('')
                   setPreviewElements(null)
                   setPreviewFiles(null)
+                  setActiveT2DTab('text')
+                  setSelectedDomain('')
+                  setSelectedBet('')
                 }
               }}
             >
               Insert <ChevronRight size={16} />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Wireframe-to-Code Results Panel */}
+      {w2cMode === 'results' && generatedHTML && (
+        <div className="w2c-results-panel">
+          <div className="w2c-results-header">
+            <div className="w2c-results-title">
+              <Code size={18} />
+              <span>Generated Code</span>
+              <span className="t2d-badge">AI</span>
+            </div>
+            <button className="t2d-close" onClick={() => { setW2cMode('idle'); setGeneratedHTML(''); setW2cSketchImage(null) }}>
+              <X size={18} />
+            </button>
+          </div>
+          <div className="w2c-results-content">
+            <div className="w2c-code-pane">
+              <div className="w2c-code-pane-header"><span>HTML</span></div>
+              <textarea className="w2c-code-editor" value={generatedHTML} readOnly spellCheck={false} />
+              <div className="w2c-refine-bar">
+                <input
+                  type="text"
+                  className="w2c-refine-input"
+                  placeholder="Refine: &quot;make the sidebar darker&quot;, &quot;add a footer&quot;..."
+                  value={w2cRefinePrompt}
+                  onChange={(e) => setW2cRefinePrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && w2cRefinePrompt.trim() && !w2cRefining) {
+                      e.preventDefault()
+                      handleW2cRefine()
+                    }
+                  }}
+                  disabled={w2cRefining}
+                />
+                <button
+                  className="w2c-refine-btn"
+                  onClick={handleW2cRefine}
+                  disabled={!w2cRefinePrompt.trim() || w2cRefining}
+                >
+                  {w2cRefining ? <Loader2 className="spinner" size={16} /> : <Sparkles size={16} />}
+                </button>
+              </div>
+              {w2cError && <div className="w2c-refine-error">{w2cError}</div>}
+              <div className="w2c-actions">
+                <button onClick={copyGeneratedCode}>{codeCopied ? <Check size={14} /> : <Copy size={14} />} {codeCopied ? 'Copied!' : 'Copy'}</button>
+                <button onClick={downloadGeneratedCode}><Download size={14} /> Download</button>
+                <button onClick={() => { setW2cMode('selecting'); setGeneratedHTML('') }}>Regenerate</button>
+              </div>
+            </div>
+            <div className="w2c-preview-pane">
+              {w2cSketchImage && (
+                <div className="w2c-sketch-section">
+                  <div className="w2c-preview-header"><span>Original Sketch</span></div>
+                  <div className="w2c-sketch-image">
+                    <img src={w2cSketchImage} alt="Original wireframe sketch" />
+                  </div>
+                </div>
+              )}
+              <div className="w2c-generated-section">
+                <div className="w2c-preview-header"><span>Generated Preview</span></div>
+                <iframe
+                  className="w2c-preview-iframe"
+                  srcDoc={generatedHTML}
+                  sandbox="allow-scripts"
+                  title="Preview"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Wireframe-to-Code Error Toast */}
+      {w2cError && w2cMode === 'selecting' && (
+        <div className="w2c-error-toast">
+          <span>{w2cError}</span>
+          <button onClick={() => setW2CError(null)} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', padding: '0 0 0 8px' }}>
+            <X size={14} />
+          </button>
         </div>
       )}
 
