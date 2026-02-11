@@ -1868,7 +1868,7 @@ app.post('/api/analytics/event', async (req, res) => {
 // Record batch of analytics events
 app.post('/api/analytics/events', async (req, res) => {
   try {
-    const { events } = req.body;
+    const events = req.body?.events || [];
     const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
 
     // Skip excluded users
@@ -1877,33 +1877,40 @@ app.post('/api/analytics/events', async (req, res) => {
     }
 
     if (!Array.isArray(events)) {
-      return res.status(400).json({ error: 'events must be an array' });
+      // Silently ignore, don't fail
+      return res.json({ success: true, count: 0 });
     }
 
-    const processedEvents = events.map(e => ({
-      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
-      type: e.type || 'custom',
-      action: e.action || 'unknown',
-      target: e.target || '',
-      metadata: e.metadata || {},
-      user: e.user || user,
-      sessionId: e.sessionId || null,
-      timestamp: e.timestamp || Date.now(),
-      date: e.date || new Date().toISOString().split('T')[0]
-    }));
+    try {
+      const processedEvents = events.map(e => ({
+        id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+        type: e.type || 'custom',
+        action: e.action || 'unknown',
+        target: e.target || '',
+        metadata: e.metadata || {},
+        user: e.user || user,
+        sessionId: e.sessionId || null,
+        timestamp: e.timestamp || Date.now(),
+        date: e.date || new Date().toISOString().split('T')[0]
+      }));
 
-    processedEvents.forEach(e => bufferAnalyticsEvent(e));
-    res.json({ success: true, count: processedEvents.length });
+      processedEvents.forEach(e => bufferAnalyticsEvent(e));
+      res.json({ success: true, count: processedEvents.length });
+    } catch (mapErr) {
+      console.error('Error processing analytics events:', mapErr);
+      res.json({ success: true, count: 0 }); // Still return 200 to not break client
+    }
   } catch (e) {
-    console.error('Error recording analytics events:', e);
-    res.status(500).json({ error: e.message });
+    console.error('Error in analytics events endpoint:', e);
+    // Always return 200 to avoid blocking the client
+    res.json({ success: true, count: 0 });
   }
 });
 
 // Session tracking
 app.post('/api/analytics/session', async (req, res) => {
   try {
-    const { action, sessionId } = req.body;
+    const { action, sessionId } = req.body || {};
     const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
 
     // Skip excluded users
@@ -1911,27 +1918,34 @@ app.post('/api/analytics/session', async (req, res) => {
       return res.json({ success: true, excluded: true });
     }
 
-    if (!['start', 'heartbeat', 'end'].includes(action)) {
-      return res.status(400).json({ error: 'action must be start, heartbeat, or end' });
+    if (!action || !['start', 'heartbeat', 'end'].includes(action)) {
+      // Silently accept, don't fail
+      return res.json({ success: true });
     }
 
-    const event = {
-      id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
-      type: 'session',
-      action,
-      target: sessionId || '',
-      metadata: {},
-      user,
-      sessionId,
-      timestamp: Date.now(),
-      date: new Date().toISOString().split('T')[0]
-    };
+    try {
+      const event = {
+        id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+        type: 'session',
+        action,
+        target: sessionId || '',
+        metadata: {},
+        user,
+        sessionId,
+        timestamp: Date.now(),
+        date: new Date().toISOString().split('T')[0]
+      };
 
-    bufferAnalyticsEvent(event);
-    res.json({ success: true });
+      bufferAnalyticsEvent(event);
+      res.json({ success: true });
+    } catch (bufferErr) {
+      console.error('Error buffering session event:', bufferErr);
+      res.json({ success: true }); // Still return 200
+    }
   } catch (e) {
-    console.error('Error recording session:', e);
-    res.status(500).json({ error: e.message });
+    console.error('Error in analytics session endpoint:', e);
+    // Always return 200 to avoid blocking the client
+    res.json({ success: true });
   }
 });
 
@@ -5541,6 +5555,497 @@ app.post('/api/slack/mark-seen', async (req, res) => {
   res.json({ success: true, lastSeen: Date.now() });
 });
 
+// Test BigQuery connection
+app.get('/api/users/test', async (req, res) => {
+  try {
+    const bigquery = new BigQuery({
+      projectId: GCP_PROJECT
+    });
+
+    const dataset = bigquery.dataset('spotifiers_extended', { projectId: 'spotify-people' });
+    const today = new Date();
+    const dateFormat = today.toISOString().split('T')[0].replace(/-/g, '');
+    const table = dataset.table(`spotifiers_extended_${dateFormat}`);
+
+    const metadata = await table.get();
+    res.json({
+      status: 'ok',
+      table: `spotifiers_extended_${dateFormat}`,
+      exists: true
+    });
+  } catch (err) {
+    console.error('BigQuery test error:', err.message);
+    res.status(500).json({
+      status: 'error',
+      message: err.message
+    });
+  }
+});
+
+// In-memory cache of all employees (loaded at startup for instant searching)
+let allEmployees = [];
+let employeesLoadedTime = 0;
+const EMPLOYEES_CACHE_TTL = 3600000; // 1 hour
+
+// Load all employees from BigQuery using REST API
+async function loadAllEmployees() {
+  try {
+    const bigquery = new BigQuery({
+      projectId: 'fine-pm-em-staff'
+    });
+
+    console.log('Loading all employees from BigQuery REST API...');
+    const startTime = Date.now();
+
+    const sqlQuery = `
+      SELECT
+        email,
+        name,
+        username,
+        COALESCE(workday.work_role, '') AS job_title
+      FROM \`spotify-people.spotifiers_extended.spotifiers_extended_20260208\`
+      ORDER BY name ASC
+    `;
+
+    const options = {
+      query: sqlQuery,
+      useLegacySql: false,
+      maxResults: 10000
+    };
+
+    const [rows] = await bigquery.query(options);
+
+    allEmployees = rows.map(row => ({
+      name: row.username || row.email.split('@')[0],
+      displayName: row.name || row.username,
+      email: row.email,
+      jobTitle: row.job_title || '',
+      // Pre-compute lowercase versions for fast searching
+      nameLower: (row.name || '').toLowerCase(),
+      emailLower: (row.email || '').toLowerCase(),
+      usernameLower: (row.username || '').toLowerCase()
+    }));
+
+    employeesLoadedTime = Date.now();
+    const duration = Date.now() - startTime;
+    console.log(`✅ Loaded ${allEmployees.length} employees in ${duration}ms`);
+  } catch (err) {
+    console.error('Failed to load employees:', err.message);
+    allEmployees = [];
+  }
+}
+
+// Load employees when server starts
+loadAllEmployees();
+
+// Reload employees periodically
+setInterval(() => {
+  if (Date.now() - employeesLoadedTime > EMPLOYEES_CACHE_TTL) {
+    console.log('Reloading employee cache...');
+    loadAllEmployees();
+  }
+}, 600000); // Check every 10 minutes
+
+// Search Spotify users (instant, in-memory)
+app.get('/api/users/search', async (req, res) => {
+  const query = (req.query.q || '').toLowerCase().trim();
+
+  if (!query || query.length < 1) {
+    return res.json({ users: [] });
+  }
+
+  try {
+    // Filter in-memory employees (very fast - no database call)
+    const results = allEmployees.filter(emp =>
+      emp.nameLower.includes(query) ||
+      emp.emailLower.includes(query) ||
+      emp.usernameLower.includes(query)
+    ).slice(0, 20).map(emp => ({
+      name: emp.name,
+      displayName: emp.displayName,
+      email: emp.email,
+      jobTitle: emp.jobTitle
+    }));
+
+    console.log(`Found ${results.length} results for "${query}"`);
+
+    res.json({ users: results });
+  } catch (err) {
+    console.error('User search error:', err.message);
+    return res.json({ users: [] });
+  }
+});
+
+// ============================================
+// OKRs Persistence API (workspace-backed)
+// ============================================
+
+const OKRS_FILE = WORKSPACE_ROOT ? path.join(WORKSPACE_ROOT, 'okrs.json') : null;
+
+console.log(`OKRs file path: ${OKRS_FILE}`);
+
+// Load OKRs from workspace
+async function loadOKRs() {
+  if (!OKRS_FILE) {
+    console.warn('OKRS_FILE path not configured');
+    return [];
+  }
+
+  try {
+    const content = await fs.readFile(OKRS_FILE, 'utf-8');
+    const okrs = JSON.parse(content);
+
+    // Migrate old data: ensure all KRs have new fields
+    return okrs.map(okr => ({
+      ...okr,
+      keyResults: (okr.keyResults || []).map(kr => ({
+        ...kr,
+        linkedBets: kr.linkedBets || [],
+        proxyMetrics: kr.proxyMetrics || [],
+        updatedAt: kr.updatedAt || okr.startDate || new Date().toISOString(),
+        updatedBy: kr.updatedBy || okr.ownerEmail || 'unknown'
+      }))
+    }));
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      // File doesn't exist yet, return empty array
+      return [];
+    }
+    console.error('Error loading OKRs:', err.message);
+    return [];
+  }
+}
+
+// Save OKRs to workspace
+async function saveOKRs(okrs) {
+  if (!OKRS_FILE) {
+    console.warn('OKRS_FILE path not configured, skipping save');
+    return;
+  }
+
+  try {
+    console.log(`Saving ${okrs.length} OKRs to ${OKRS_FILE}`);
+    await fs.writeFile(OKRS_FILE, JSON.stringify(okrs, null, 2), 'utf-8');
+    console.log(`✅ Saved ${okrs.length} OKRs successfully`);
+    scheduleCommitAndPush(); // Auto-commit to workspace repo
+  } catch (err) {
+    console.error('Error saving OKRs:', err.message);
+  }
+}
+
+// Get all OKRs
+app.get('/api/okrs', async (req, res) => {
+  try {
+    const okrs = await loadOKRs();
+    res.json({ okrs });
+  } catch (err) {
+    console.error('Error fetching OKRs:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Create new OKR
+app.post('/api/okrs', async (req, res) => {
+  try {
+    const { title, description, period, owner, ownerEmail, domain, status } = req.body;
+
+    if (!title) {
+      return res.status(400).json({ error: 'Title is required' });
+    }
+
+    const okrs = await loadOKRs();
+    const newOKR = {
+      id: `okr-${Date.now()}`,
+      title,
+      description: description || '',
+      period: period || 'Q1 2026',
+      owner: owner || 'unassigned',
+      ownerEmail: ownerEmail || '',
+      domain: domain || '',
+      status: status || 'active',
+      progress: 0,
+      confidence: 'on-track',
+      startDate: new Date().toISOString().split('T')[0],
+      dueDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      linkedBets: [],
+      keyResults: []
+    };
+
+    okrs.push(newOKR);
+    await saveOKRs(okrs);
+
+    res.status(201).json(newOKR);
+  } catch (err) {
+    console.error('Error creating OKR:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get single OKR
+app.get('/api/okrs/:okrId', async (req, res) => {
+  try {
+    const okrs = await loadOKRs();
+    const okr = okrs.find(o => o.id === req.params.okrId);
+
+    if (!okr) {
+      return res.status(404).json({ error: 'OKR not found' });
+    }
+
+    res.json(okr);
+  } catch (err) {
+    console.error('Error fetching OKR:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update OKR
+app.put('/api/okrs/:okrId', async (req, res) => {
+  try {
+    const okrs = await loadOKRs();
+    const index = okrs.findIndex(o => o.id === req.params.okrId);
+
+    if (index === -1) {
+      return res.status(404).json({ error: 'OKR not found' });
+    }
+
+    okrs[index] = { ...okrs[index], ...req.body, id: req.params.okrId };
+    await saveOKRs(okrs);
+
+    res.json(okrs[index]);
+  } catch (err) {
+    console.error('Error updating OKR:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Delete OKR
+app.delete('/api/okrs/:okrId', async (req, res) => {
+  try {
+    const okrs = await loadOKRs();
+    const filtered = okrs.filter(o => o.id !== req.params.okrId);
+
+    if (filtered.length === okrs.length) {
+      return res.status(404).json({ error: 'OKR not found' });
+    }
+
+    await saveOKRs(filtered);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting OKR:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Add or update key result
+app.patch('/api/okrs/:okrId/keyResults', async (req, res) => {
+  try {
+    const { keyResult } = req.body;
+
+    if (!keyResult) {
+      return res.status(400).json({ error: 'Key result is required' });
+    }
+
+    // Title is required only for new KRs
+    if (!keyResult.id && !keyResult.title) {
+      return res.status(400).json({ error: 'Key result title is required' });
+    }
+
+    const user = req.headers['x-pm-user'] || 'unknown';
+    const okrs = await loadOKRs();
+    const okr = okrs.find(o => o.id === req.params.okrId);
+
+    if (!okr) {
+      return res.status(404).json({ error: 'OKR not found' });
+    }
+
+    if (keyResult.id) {
+      // Update existing key result
+      const krIndex = okr.keyResults.findIndex(kr => kr.id === keyResult.id);
+      if (krIndex === -1) {
+        return res.status(404).json({ error: 'Key result not found' });
+      }
+
+      const existingKR = okr.keyResults[krIndex];
+
+      // Check if current value changed
+      const currentChanged = keyResult.current !== undefined &&
+                            keyResult.current !== existingKR.current;
+
+      // Update KR with new fields
+      const updatedKR = {
+        ...existingKR,
+        ...keyResult,
+        linkedBets: keyResult.linkedBets !== undefined ? keyResult.linkedBets : (existingKR.linkedBets || []),
+        proxyMetrics: keyResult.proxyMetrics !== undefined ? keyResult.proxyMetrics : (existingKR.proxyMetrics || []),
+        updatedAt: new Date().toISOString(),
+        updatedBy: user
+      };
+
+      // Append to history if current value changed
+      if (currentChanged) {
+        const now = new Date();
+        const currentWeek = `W${Math.ceil(now.getDate() / 7)}`;
+        updatedKR.history = [
+          ...(existingKR.history || []),
+          { week: currentWeek, value: updatedKR.current }
+        ];
+      }
+
+      // Recalculate progress
+      if (updatedKR.target && updatedKR.target > 0) {
+        updatedKR.progress = Math.min(100, (updatedKR.current / updatedKR.target) * 100);
+      } else {
+        updatedKR.progress = 0;
+      }
+
+      okr.keyResults[krIndex] = updatedKR;
+    } else {
+      // Add new key result
+      const newKR = {
+        id: `kr-${req.params.okrId}-${okr.keyResults.length + 1}`,
+        ...keyResult,
+        linkedBets: keyResult.linkedBets || [],
+        proxyMetrics: keyResult.proxyMetrics || [],
+        updatedAt: new Date().toISOString(),
+        updatedBy: user,
+        history: keyResult.history || [{ week: 'W1', value: keyResult.current || 0 }]
+      };
+      okr.keyResults.push(newKR);
+    }
+
+    // Recalculate OKR overall progress
+    if (okr.keyResults.length > 0) {
+      okr.progress = Math.round(
+        okr.keyResults.reduce((sum, kr) => sum + (kr.progress || 0), 0) / okr.keyResults.length
+      );
+    }
+
+    await saveOKRs(okrs);
+    res.json({ okr });
+  } catch (err) {
+    console.error('Error updating key result:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Delete key result
+app.delete('/api/okrs/:okrId/keyResults/:krId', async (req, res) => {
+  try {
+    const { okrId, krId } = req.params;
+
+    const okrs = await loadOKRs();
+    const okr = okrs.find(o => o.id === okrId);
+
+    if (!okr) {
+      return res.status(404).json({ error: 'OKR not found' });
+    }
+
+    const krIndex = okr.keyResults.findIndex(kr => kr.id === krId);
+    if (krIndex === -1) {
+      return res.status(404).json({ error: 'Key result not found' });
+    }
+
+    // Remove the KR
+    okr.keyResults.splice(krIndex, 1);
+
+    // Recalculate OKR overall progress
+    if (okr.keyResults.length > 0) {
+      okr.progress = Math.round(
+        okr.keyResults.reduce((sum, kr) => sum + (kr.progress || 0), 0) / okr.keyResults.length
+      );
+    } else {
+      okr.progress = 0;
+    }
+
+    await saveOKRs(okrs);
+    res.json({ okr });
+  } catch (err) {
+    console.error('Error deleting key result:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================
+// Bets Configuration API (bet proxy metrics)
+// ============================================
+
+const BETS_CONFIG_FILE = path.join(__dirname, '.pm-os', 'bets_config.json');
+
+// Load bets configuration
+async function loadBetsConfig() {
+  try {
+    const content = await fs.readFile(BETS_CONFIG_FILE, 'utf-8');
+    const config = JSON.parse(content);
+    return config.bets || {};
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      // File doesn't exist, return empty config
+      return {};
+    }
+    console.error('Error loading bets config:', err.message);
+    return {};
+  }
+}
+
+// Save bets configuration
+async function saveBetsConfig(betsConfig) {
+  try {
+    const config = { bets: betsConfig };
+    await fs.writeFile(BETS_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8');
+    console.log('✅ Saved bets configuration successfully');
+  } catch (err) {
+    console.error('Error saving bets config:', err.message);
+  }
+}
+
+// GET /api/bets/config - Get all bets configuration
+app.get('/api/bets/config', async (req, res) => {
+  try {
+    const betsConfig = await loadBetsConfig();
+    res.json({ bets: betsConfig });
+  } catch (err) {
+    console.error('Error fetching bets config:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/bets/:betName/config - Update bet configuration (proxy metrics)
+app.patch('/api/bets/:betName/config', async (req, res) => {
+  try {
+    const { betName } = req.params;
+    const { proxyMetrics } = req.body;
+
+    if (!betName) {
+      return res.status(400).json({ error: 'Bet name is required' });
+    }
+
+    const betsConfig = await loadBetsConfig();
+
+    // Ensure bet config exists
+    if (!betsConfig[betName]) {
+      betsConfig[betName] = {};
+    }
+
+    // Update proxy metrics
+    if (proxyMetrics !== undefined) {
+      // Filter out null/invalid entries
+      betsConfig[betName].proxyMetrics = (proxyMetrics || []).filter(pm =>
+        pm && pm.metricId && typeof pm.conversionFactor === 'number'
+      );
+    }
+
+    await saveBetsConfig(betsConfig);
+
+    res.json({
+      betName,
+      config: betsConfig[betName]
+    });
+  } catch (err) {
+    console.error('Error updating bet config:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Netsuite Gateway Metrics API
 app.get('/api/metrics/netsuite-exports', async (req, res) => {
   try {
@@ -6073,6 +6578,81 @@ app.post('/api/metrics/dbt/execute', async (req, res) => {
     });
   } catch (error) {
     console.error('dbt execute error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/metrics/dbt/latest - Get metric value at a specific date or latest
+app.get('/api/metrics/dbt/latest', async (req, res) => {
+  try {
+    const { metricName, date } = req.query;
+
+    if (!metricName) {
+      return res.status(400).json({ error: 'metricName is required' });
+    }
+
+    const catalog = await loadDbtCatalog();
+    const { metric, semanticModel } = findSemanticModelForMetric(catalog, metricName);
+
+    if (!metric) {
+      return res.status(404).json({ error: `Metric '${metricName}' not found` });
+    }
+
+    if (!semanticModel) {
+      return res.status(400).json({ error: `No semantic model found for metric '${metricName}'` });
+    }
+
+    // If a date is provided, query for that specific date; otherwise get the latest
+    let dateRange = { start: null, end: null };
+    if (date) {
+      // Query for data up to and including the specified date
+      dateRange = { start: null, end: date };
+    }
+
+    // Generate SQL to get the metric value (at specified date or latest)
+    const sql = generateDbtSql(metric, semanticModel, {
+      dimensions: [],
+      timeGrain: 'day',
+      dateRange: dateRange,
+      filters: []
+    }, catalog);
+
+    // Execute against BigQuery
+    const bigquery = new BigQuery({
+      projectId: getConfig('gcpProject')
+    });
+
+    const options = {
+      query: sql,
+      location: 'EU',
+      maximumBytesBilled: '10000000000', // 10GB limit for safety
+    };
+
+    const [rows] = await bigquery.query(options);
+
+    if (rows.length === 0) {
+      return res.json({
+        metricName,
+        value: null,
+        rows: rows,
+        error: 'No data found for metric'
+      });
+    }
+
+    // Extract the metric value from the first row
+    // The metric value is typically in a column named after the measure
+    const measureName = metric.type_params?.measure || 'value';
+    const firstRow = rows[0];
+    const value = firstRow[measureName] !== undefined ? firstRow[measureName] : Object.values(firstRow).find(v => typeof v === 'number');
+
+    res.json({
+      metricName,
+      value,
+      data: firstRow,
+      sql
+    });
+  } catch (error) {
+    console.error('dbt latest error:', error);
     res.status(500).json({ error: error.message });
   }
 });

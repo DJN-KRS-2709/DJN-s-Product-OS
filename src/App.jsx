@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react'
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom'
+import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom'
 import { useAnalytics } from './hooks/useAnalytics'
 import Sidebar from './components/Sidebar'
 import UserPrompt from './components/UserPrompt'
@@ -10,13 +10,13 @@ import UpdateBanner from './components/UpdateBanner'
 // Lazy load page components for code splitting
 const Dashboard = lazy(() => import('./components/Dashboard'))
 const TaskBoard = lazy(() => import('./components/TaskBoard'))
-const GoalsPage = lazy(() => import('./components/GoalsPage'))
+const GoalsMetricsPage = lazy(() => import('./components/GoalsMetricsPage'))
+const OKRsPage = lazy(() => import('./components/OKRsPage'))
 const DocumentViewer = lazy(() => import('./components/DocumentViewer'))
 const BetViewer = lazy(() => import('./components/BetViewer'))
 const FolderBrowser = lazy(() => import('./components/FolderBrowser'))
 const CalendarPage = lazy(() => import('./components/CalendarPage'))
 const UpdatesPage = lazy(() => import('./components/UpdatesPage'))
-const MetricsPage = lazy(() => import('./components/MetricsPage'))
 const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
@@ -198,10 +198,11 @@ function App() {
             <Routes>
               <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
               <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
-              <Route path="/goals" element={<GoalsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
+              <Route path="/goals" element={<GoalsMetricsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
+              <Route path="/metrics" element={<Navigate to="/goals?view=metrics" replace />} />
+              <Route path="/okrs" element={<OKRsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
               <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
               <Route path="/updates" element={<UpdatesPage currentUser={currentUser} demoMode={showTour} />} />
-              <Route path="/metrics" element={<MetricsPage currentUser={currentUser} />} />
               <Route path="/settings" element={<SettingsPage currentUser={currentUser} />} />
               <Route path="/draw" element={<ExcalidrawPage />} />
               <Route path="/diagrams" element={<ExcalidrawPage />} />
