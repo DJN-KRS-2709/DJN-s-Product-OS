@@ -556,7 +556,17 @@ async function getAuthenticatedClient(username) {
   // Check if token is expired and refresh if needed
   if (tokens.expiry_date && Date.now() >= tokens.expiry_date - 60000) {
     try {
-      const { credentials } = await client.refreshAccessToken();
+      // Add 10 second timeout to token refresh to prevent hanging
+      const refreshResult = await withTimeout(
+        client.refreshAccessToken(),
+        10000,
+        null
+      );
+      if (!refreshResult) {
+        console.error('Token refresh timed out');
+        return null;
+      }
+      const { credentials } = refreshResult;
       await saveTokens(username, credentials);
       client.setCredentials(credentials);
     } catch (e) {
@@ -2098,6 +2108,39 @@ async function ensureExcalidrawDir() {
   }
 }
 
+// Excalidraw library persistence
+const EXCALIDRAW_LIBRARY_FILE = path.join(WORKSPACE_ROOT, '.excalidraw', 'library.json');
+
+app.get('/api/excalidraw/library', async (req, res) => {
+  try {
+    await ensureExcalidrawDir();
+    const data = await fs.readFile(EXCALIDRAW_LIBRARY_FILE, 'utf-8');
+    res.json(JSON.parse(data));
+  } catch (e) {
+    if (e.code === 'ENOENT') {
+      res.json({ libraryItems: [] });
+    } else {
+      console.error('Error loading library:', e);
+      res.status(500).json({ error: e.message });
+    }
+  }
+});
+
+app.post('/api/excalidraw/library', async (req, res) => {
+  try {
+    await ensureExcalidrawDir();
+    const { libraryItems } = req.body;
+    if (!Array.isArray(libraryItems)) {
+      return res.status(400).json({ error: 'libraryItems must be an array' });
+    }
+    await fs.writeFile(EXCALIDRAW_LIBRARY_FILE, JSON.stringify({ libraryItems }, null, 2));
+    res.json({ ok: true, count: libraryItems.length });
+  } catch (e) {
+    console.error('Error saving library:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.get('/api/excalidraw/list', async (req, res) => {
   try {
     await ensureExcalidrawDir();
@@ -2241,6 +2284,457 @@ Think deeply about the concept. What's the story? What's the slightly absurd tru
     res.json({ mermaid });
   } catch (e) {
     console.error('Text-to-diagram error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Bet-to-diagram: Generate Mermaid syntax from bet documentation
+app.post('/api/excalidraw/bet-to-diagram', async (req, res) => {
+  try {
+    if (!openaiApiKey) {
+      return res.status(503).json({
+        error: 'AI features not available',
+        details: 'OpenAI API key not configured'
+      });
+    }
+
+    const { domain, bet, files, diagramType } = req.body;
+    if (!domain || !bet) {
+      return res.status(400).json({ error: 'Domain and bet are required' });
+    }
+
+    // Read bet files
+    const betPath = path.join(WORKSPACE_ROOT, 'domains', domain, '01_active_bets', bet);
+
+    // Read selected files
+    const fileContents = {};
+    const filesToRead = files || ['hypothesis', 'prd', 'problem_frame'];
+
+    for (const fileName of filesToRead) {
+      const filePath = path.join(betPath, `${fileName}.md`);
+      try {
+        fileContents[fileName] = await fs.readFile(filePath, 'utf-8');
+      } catch (e) {
+        // File doesn't exist, skip
+      }
+    }
+
+    if (Object.keys(fileContents).length === 0) {
+      return res.status(404).json({ error: 'No bet files found' });
+    }
+
+    // Get diagram-type-specific system prompt
+    const systemPrompt = getBetDiagramPrompt(diagramType || 'problem-solution');
+
+    // Construct user prompt from bet content
+    let userPrompt = `Generate a ${(diagramType || 'problem-solution').replace('-', ' ')} diagram for the bet: "${bet}"\n\n`;
+
+    if (fileContents.hypothesis) {
+      userPrompt += `## Hypothesis\n${fileContents.hypothesis}\n\n`;
+    }
+    if (fileContents.problem_frame) {
+      userPrompt += `## Problem Frame\n${fileContents.problem_frame}\n\n`;
+    }
+    if (fileContents.prd) {
+      userPrompt += `## PRD\n${fileContents.prd}\n\n`;
+    }
+    if (fileContents.evidence) {
+      userPrompt += `## Evidence\n${fileContents.evidence}\n\n`;
+    }
+    if (fileContents.status) {
+      userPrompt += `## Status\n${fileContents.status}\n\n`;
+    }
+
+    userPrompt += `\nGenerate a clear, well-structured Mermaid diagram. Focus on the most important elements. Use colors and subgraphs to organize information.`;
+
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.7,
+        max_tokens: 2000
+      })
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      console.error('OpenAI API error:', error);
+      return res.status(500).json({ error: 'Failed to generate diagram' });
+    }
+
+    const data = await response.json();
+    const mermaid = data.choices?.[0]?.message?.content?.trim();
+
+    if (!mermaid) {
+      return res.status(500).json({ error: 'No diagram generated' });
+    }
+
+    res.json({ mermaid });
+  } catch (e) {
+    console.error('Bet-to-diagram error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Helper: Get system prompt based on diagram type
+function getBetDiagramPrompt(diagramType) {
+  const basePrompt = `You are a strategic product diagram architect. Generate insightful Mermaid diagrams that reveal the underlying mechanics and dynamics of product bets.
+
+## Your Approach
+1. **Identify hidden patterns** - Look for flywheels, feedback loops, network effects, compounding mechanisms, and virtuous/vicious cycles
+2. **Surface strategic dynamics** - Show leverage points, critical dependencies, chicken-and-egg problems, and unlock conditions
+3. **Make the invisible visible** - Illustrate second-order effects, emergent behaviors, and non-obvious connections
+
+## Mechanics to Look For
+- **Flywheels**: Self-reinforcing cycles where momentum builds (A → B → C → A, each strengthening the next)
+- **Network Effects**: Value increases with more users/nodes (direct, indirect, data network effects)
+- **Feedback Loops**: Positive (amplifying) or negative (balancing) feedback mechanisms
+- **Lock-in & Switching Costs**: What creates stickiness or barriers
+- **Economies of Scale/Scope**: Where does leverage come from
+- **Platform Dynamics**: Multi-sided value creation
+- **Compounding Effects**: Where small wins accumulate into large advantages
+
+## Visual Language
+- Use circular arrows (-->|reinforces|) for feedback loops
+- Use subgraphs labeled "Flywheel" or "Virtuous Cycle" for self-reinforcing systems
+- Highlight leverage points with bold colors (fill:#22c55e for high-leverage, fill:#f59e0b for bottlenecks)
+- Use pastel colors for general elements (fill:#ffd6e0, fill:#c2f0c2, fill:#b3d9ff, fill:#fff3b0, fill:#e0d4f7)
+- Add edge labels that explain the causal relationship (-->|enables|, -->|accelerates|, -->|unlocks|)
+
+IMPORTANT: Output ONLY valid Mermaid syntax, no markdown code blocks, no explanations.`;
+
+  const typeSpecific = {
+    'problem-solution': `
+
+Create a flowchart that reveals the strategic dynamics:
+- Current problem/pain points and their root causes (red/pink tones)
+- Constraints and dependencies blocking progress
+- Proposed solution and its mechanism of action (green tones)
+- **Key insight**: Identify any flywheels or feedback loops the solution creates
+- Expected outcomes and second-order effects
+- Success metrics tied to the underlying mechanism
+
+Use TB direction. If you spot a flywheel or virtuous cycle, visualize it with circular connections and label the subgraph accordingly.`,
+
+    'user-flow': `
+
+Create a flowchart showing user journey with strategic mechanics:
+- User entry points and acquisition channels
+- Key decision points and what influences them (diamond shapes)
+- **Habit loops**: Trigger → Action → Reward → Investment cycles
+- Network effects or viral mechanics if present
+- Value realization moments (aha moments)
+- Retention hooks and what drives them
+
+Use TB or LR direction. Highlight any self-reinforcing behaviors or viral loops.`,
+
+    'architecture': `
+
+Create a system architecture diagram revealing technical leverage:
+- Components and services (grouped by layer/domain)
+- Data flows and how they create value
+- **Platform mechanics**: Shared capabilities that create leverage
+- External integrations and their strategic value
+- Scaling characteristics and bottlenecks
+- Where automation or AI creates compounding returns
+
+Use LR or TB direction. Highlight reusable components and platform leverage points.`,
+
+    'stakeholder-map': `
+
+Create a graph showing power dynamics and influence flows:
+- Key stakeholders and their incentives
+- **Influence networks**: Who influences whom
+- Resource flows (budget, approval, information)
+- Potential allies and blockers
+- Coalition-building opportunities
+- Decision-making dynamics
+
+Use LR direction. Show feedback loops in stakeholder relationships. Use shapes: rectangles (teams), circles (individuals), hexagons (external).`,
+
+    'timeline': `
+
+Create a timeline that reveals strategic sequencing:
+- Phases with their unlock conditions
+- **Dependencies**: What must be true before each phase
+- Compounding milestones (each phase making the next easier)
+- Critical path and parallel workstreams
+- Risk points and mitigation triggers
+- Momentum indicators
+
+Use LR direction. Show how early phases create leverage for later phases.`,
+
+    'decision-tree': `
+
+Create a decision tree revealing strategic trade-offs:
+- Key decisions with their reversibility (diamond shapes)
+- **Option value**: Which paths preserve future flexibility
+- Trade-offs with second-order consequences
+- Lock-in effects of each choice
+- Compounding advantages or disadvantages over time
+- Recommended path based on strategic leverage (highlight green)
+
+Use TB direction. Label edges with both immediate and long-term implications. Show where decisions create or foreclose future options.`
+  };
+
+  return basePrompt + (typeSpecific[diagramType] || typeSpecific['problem-solution']);
+}
+
+/// Wireframe to Code: Generate HTML + CSS from canvas image
+app.post('/api/excalidraw/wireframe-to-code', async (req, res) => {
+  try {
+    if (!openaiApiKey) {
+      return res.status(503).json({
+        error: 'AI features not available',
+        details: 'OpenAI API key not configured'
+      });
+    }
+
+    const { image } = req.body;
+    if (!image || !image.startsWith('data:image/')) {
+      return res.status(400).json({ error: 'Valid base64 image is required' });
+    }
+
+    const systemPrompt = `You are an expert UI designer and frontend developer. Your job is to interpret rough wireframe sketches and transform them into polished, production-quality UI code.
+
+## Critical: Interpret, Don't Replicate
+The input is a ROUGH SKETCH — hand-drawn boxes, lines, and labels. Do NOT literally reproduce the shapes. Instead:
+- **Infer the UI intent**: A box with "Test" likely means a page title or section header. Two side-by-side rectangles likely mean a sidebar + main content layout. Rectangles stacked vertically suggest a list or table.
+- **Fill in realistic content**: Add plausible navigation items, metrics, table data, buttons, avatars, status badges, and other UI elements that make sense for the implied interface.
+- **Apply modern design**: Use proper spacing, shadows, border-radius, color hierarchy, hover states, and typography that looks like a real SaaS product.
+- **Be creative and generous**: A minimal sketch should produce a COMPLETE, rich UI. If the sketch implies a dashboard, generate a full dashboard with cards, charts placeholders, tables, nav, and user info. If it implies a form, generate a complete form with labels, validation states, and submit actions.
+
+## Design System
+- Clean, modern aesthetic (think Linear, Notion, Vercel)
+- Background: #f8f9fc or white cards on light gray
+- Primary text: #1f2328, secondary: #57606a, muted: #8b949e
+- Accent blue: #0969da for primary actions and links
+- Accent green: #1a7f37 for success, red: #cf222e for errors, amber: #bf8700 for warnings
+- Border radius: 8-12px for cards, 6px for buttons, 4px for badges
+- Subtle shadows: 0 1px 3px rgba(0,0,0,0.08) for cards
+- Font: system-ui, -apple-system, sans-serif
+- Comfortable spacing: 16-24px padding in cards, 8-12px in compact elements
+
+## Technical Requirements
+- Valid semantic HTML5 (nav, main, section, header, etc.)
+- Vanilla CSS only (no frameworks)
+- Flexbox and CSS Grid for layout
+- Responsive-aware (use max-width, relative units where sensible)
+- Clear BEM-style class names
+- Include interactive affordances (hover states, transitions)
+
+## Output Format
+Return a JSON object with one key:
+{
+  "html": "<!DOCTYPE html><html><head><style>/* all CSS here */</style></head><body><!-- all HTML here --></body></html>"
+}
+
+The "html" value must be a COMPLETE, self-contained HTML document with CSS inlined in a <style> tag in the <head>. Include the doctype, html, head, and body tags.
+
+IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations.`;
+
+    // Use streaming to make generation feel faster
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        stream: true,
+        messages: [
+          {
+            role: 'system',
+            content: systemPrompt
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'This is a rough wireframe sketch. Interpret the layout intent and generate a complete, polished UI with realistic content, proper navigation, data tables, metrics cards, status badges, and any other components that make sense for this type of interface. Be creative — fill in the gaps with plausible, professional content.'
+              },
+              {
+                type: 'image_url',
+                image_url: { url: image, detail: 'high' }
+              }
+            ]
+          }
+        ],
+        max_tokens: 8000,
+        temperature: 0.5
+      })
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      console.error('OpenAI Vision API error:', error);
+      res.write(`data: ${JSON.stringify({ error: 'Failed to generate code from wireframe' })}\n\n`);
+      res.end();
+      return;
+    }
+
+    let fullContent = '';
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop(); // Keep incomplete line in buffer
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data: ')) continue;
+        const data = trimmed.slice(6);
+        if (data === '[DONE]') continue;
+
+        try {
+          const parsed = JSON.parse(data);
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) {
+            fullContent += delta;
+            res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+          }
+        } catch {}
+      }
+    }
+
+    // Parse the complete response and send final result
+    fullContent = fullContent.trim();
+    try {
+      const cleaned = fullContent.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+      const parsed = JSON.parse(cleaned);
+      if (parsed.html) {
+        res.write(`data: ${JSON.stringify({ done: true, html: parsed.html })}\n\n`);
+      } else {
+        res.write(`data: ${JSON.stringify({ error: 'No HTML generated' })}\n\n`);
+      }
+    } catch (parseError) {
+      // If JSON parsing fails, the raw content might be usable HTML
+      console.error('Failed to parse streamed response, attempting raw extraction');
+      // Try to extract HTML from the raw content
+      const htmlMatch = fullContent.match(/"html"\s*:\s*"([\s\S]*?)"\s*\}?\s*$/);
+      if (htmlMatch) {
+        try {
+          const html = JSON.parse('"' + htmlMatch[1] + '"');
+          res.write(`data: ${JSON.stringify({ done: true, html })}\n\n`);
+        } catch {
+          res.write(`data: ${JSON.stringify({ error: 'Invalid response format from AI' })}\n\n`);
+        }
+      } else {
+        res.write(`data: ${JSON.stringify({ error: 'Invalid response format from AI' })}\n\n`);
+      }
+    }
+
+    res.end();
+  } catch (e) {
+    console.error('Wireframe-to-code error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/// Wireframe to Code: Refine generated HTML via follow-up prompt
+app.post('/api/excalidraw/wireframe-to-code/refine', async (req, res) => {
+  try {
+    if (!openaiApiKey) {
+      return res.status(503).json({ error: 'AI features not available' });
+    }
+
+    const { currentHtml, prompt, image } = req.body;
+    if (!currentHtml || !prompt) {
+      return res.status(400).json({ error: 'Current HTML and prompt are required' });
+    }
+
+    const messages = [
+      {
+        role: 'system',
+        content: `You are an expert UI designer refining generated HTML. The user has a complete HTML document (with inline CSS in a <style> tag) and wants to make changes.
+
+Apply the user's requested changes to the HTML. Keep the same overall structure and design system but modify as requested.
+
+## Output Format
+Return a JSON object with one key:
+{
+  "html": "<!DOCTYPE html>...complete updated HTML document..."
+}
+
+IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Return the COMPLETE updated HTML document, not just the changed parts.`
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: `Here is the current HTML:\n\n${currentHtml}\n\nPlease make the following changes: ${prompt}`
+          },
+          ...(image ? [{
+            type: 'image_url',
+            image_url: { url: image, detail: 'low' }
+          }] : [])
+        ]
+      }
+    ];
+
+    const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${openaiApiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        messages,
+        max_tokens: 8000,
+        temperature: 0.3
+      })
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      console.error('OpenAI refine error:', error);
+      return res.status(500).json({ error: 'Failed to refine code' });
+    }
+
+    const data = await response.json();
+    const content = data.choices?.[0]?.message?.content?.trim();
+    if (!content) {
+      return res.status(500).json({ error: 'No refined code generated' });
+    }
+
+    let parsed;
+    try {
+      const cleaned = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+      parsed = JSON.parse(cleaned);
+    } catch (parseError) {
+      console.error('Failed to parse refine response:', content);
+      return res.status(500).json({ error: 'Invalid response format from AI' });
+    }
+
+    if (!parsed.html) {
+      return res.status(500).json({ error: 'No HTML in refined response' });
+    }
+
+    res.json({ html: parsed.html });
+  } catch (e) {
+    console.error('Wireframe refine error:', e);
     res.status(500).json({ error: e.message });
   }
 });
@@ -4832,11 +5326,40 @@ app.post('/api/slack/reply', async (req, res) => {
 // Track last seen timestamp per user for notifications
 const slackLastSeen = new Map();
 
-// Get unread count for polling notifications
+// Cache for Slack unread responses (reduces API calls)
+const slackUnreadCache = new Map();
+const SLACK_UNREAD_CACHE_TTL = 30000; // 30 seconds
+
+// Cache for Slack user info (reduces users.info calls)
+const slackUserInfoCache = new Map();
+const SLACK_USER_CACHE_TTL = 300000; // 5 minutes
+
+async function getCachedUserInfo(client, userId) {
+  const cached = slackUserInfoCache.get(userId);
+  if (cached && Date.now() - cached.timestamp < SLACK_USER_CACHE_TTL) {
+    return cached.name;
+  }
+  try {
+    const userInfo = await client.users.info({ user: userId });
+    const name = userInfo.user.real_name || userInfo.user.name;
+    cappedSet(slackUserInfoCache, userId, { name, timestamp: Date.now() });
+    return name;
+  } catch (e) {
+    return 'Unknown User';
+  }
+}
+
+// Get unread count for polling notifications (optimized with caching and parallelization)
 app.get('/api/slack/unread', async (req, res) => {
   const username = req.query.user || req.headers['x-pm-user'];
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
+  }
+
+  // Check response cache first
+  const cached = slackUnreadCache.get(username);
+  if (cached && Date.now() - cached.timestamp < SLACK_UNREAD_CACHE_TTL) {
+    return res.json(cached.data);
   }
 
   const client = await getSlackClient(username);
@@ -4845,102 +5368,118 @@ app.get('/api/slack/unread', async (req, res) => {
   }
 
   try {
-    const lastSeen = slackLastSeen.get(username) || Date.now() - (60 * 60 * 1000); // Default to 1 hour ago
-    const newMessages = [];
+    const lastSeen = slackLastSeen.get(username) || Date.now() - (60 * 60 * 1000);
 
-    // Get the authenticated user's ID
-    const authTest = await client.auth.test();
+    // Get auth info and both conversation lists in parallel
+    const [authTest, imsResult, memberChannelsResult] = await Promise.all([
+      client.auth.test(),
+      client.conversations.list({ types: 'im', exclude_archived: true, limit: 20 })
+        .catch(e => {
+          // Fast-fail if missing im:read scope
+          if (e.data?.error === 'missing_scope') {
+            return { channels: [], missingScope: true, needed: e.data.needed };
+          }
+          throw e;
+        }),
+      client.users.conversations({ types: 'public_channel,private_channel', exclude_archived: true, limit: 20 })
+    ]);
+
     const userId = authTest.user_id;
 
-    // Get DM conversations (IMs)
-    const ims = await client.conversations.list({
-      types: 'im',
-      exclude_archived: true,
-      limit: 20
-    });
+    // If DM scope is missing, return early with partial data
+    if (imsResult.missingScope) {
+      const result = { authenticated: true, unreadCount: 0, messages: [], error: 'missing_scope', needed: imsResult.needed };
+      cappedSet(slackUnreadCache, username, { data: result, timestamp: Date.now() });
+      return res.json(result);
+    }
 
-    // Check for new DMs
-    for (const im of (ims.channels || []).slice(0, 10)) {
-      try {
-        const history = await client.conversations.history({
-          channel: im.id,
-          limit: 5,
-          oldest: String(lastSeen / 1000)
-        });
+    const ims = (imsResult.channels || []).slice(0, 10);
+    const memberChannels = (memberChannelsResult.channels || []).slice(0, 10);
 
-        for (const msg of (history.messages || [])) {
-          if (msg.user && msg.user !== userId && msg.text) {
-            let userName = 'Unknown User';
-            try {
-              const userInfo = await client.users.info({ user: msg.user });
-              userName = userInfo.user.real_name || userInfo.user.name;
-            } catch (e) { /* ignore */ }
+    // Fetch all channel histories in parallel
+    const dmHistoryPromises = ims.map(im =>
+      client.conversations.history({ channel: im.id, limit: 5, oldest: String(lastSeen / 1000) })
+        .then(history => ({ im, history, type: 'dm' }))
+        .catch(() => ({ im, history: { messages: [] }, type: 'dm' }))
+    );
 
-            newMessages.push({
-              id: msg.ts,
-              type: 'dm',
-              channelId: im.id,
-              channelName: userName,
-              text: msg.text.substring(0, 100),
-              userName: userName,
-              timestamp: parseFloat(msg.ts) * 1000
-            });
-          }
+    const channelHistoryPromises = memberChannels.map(channel =>
+      client.conversations.history({ channel: channel.id, limit: 10, oldest: String(lastSeen / 1000) })
+        .then(history => ({ channel, history, type: 'mention' }))
+        .catch(() => ({ channel, history: { messages: [] }, type: 'mention' }))
+    );
+
+    const allHistories = await Promise.all([...dmHistoryPromises, ...channelHistoryPromises]);
+
+    // Collect all unique user IDs that need name lookup
+    const userIdsToLookup = new Set();
+    for (const result of allHistories) {
+      for (const msg of (result.history.messages || [])) {
+        if (msg.user && msg.user !== userId) {
+          userIdsToLookup.add(msg.user);
         }
-      } catch (e) {
-        // Ignore individual channel errors
       }
     }
 
-    // Get channels the user is a member of to check for mentions
-    const memberChannels = await client.users.conversations({
-      types: 'public_channel,private_channel',
-      exclude_archived: true,
-      limit: 20
+    // Batch lookup all user names in parallel
+    const userNamePromises = Array.from(userIdsToLookup).map(async uid => {
+      const name = await getCachedUserInfo(client, uid);
+      return [uid, name];
     });
+    const userNameEntries = await Promise.all(userNamePromises);
+    const userNames = new Map(userNameEntries);
 
-    // Check for new mentions
-    for (const channel of (memberChannels.channels || []).slice(0, 10)) {
-      try {
-        const history = await client.conversations.history({
-          channel: channel.id,
-          limit: 10,
-          oldest: String(lastSeen / 1000)
-        });
+    // Build messages array
+    const newMessages = [];
 
-        for (const msg of (history.messages || [])) {
-          if (msg.text && msg.text.includes(`<@${userId}>`) && msg.user !== userId) {
-            let userName = 'Unknown User';
-            try {
-              const userInfo = await client.users.info({ user: msg.user });
-              userName = userInfo.user.real_name || userInfo.user.name;
-            } catch (e) { /* ignore */ }
-
+    for (const result of allHistories) {
+      if (result.type === 'dm') {
+        for (const msg of (result.history.messages || [])) {
+          if (msg.user && msg.user !== userId && msg.text) {
+            const userName = userNames.get(msg.user) || 'Unknown User';
             newMessages.push({
               id: msg.ts,
-              type: 'mention',
-              channelId: channel.id,
-              channelName: channel.name,
+              type: 'dm',
+              channelId: result.im.id,
+              channelName: userName,
               text: msg.text.substring(0, 100),
-              userName: userName,
+              userName,
               timestamp: parseFloat(msg.ts) * 1000
             });
           }
         }
-      } catch (e) {
-        // Ignore individual channel errors
+      } else {
+        for (const msg of (result.history.messages || [])) {
+          if (msg.text && msg.text.includes(`<@${userId}>`) && msg.user !== userId) {
+            const userName = userNames.get(msg.user) || 'Unknown User';
+            newMessages.push({
+              id: msg.ts,
+              type: 'mention',
+              channelId: result.channel.id,
+              channelName: result.channel.name,
+              text: msg.text.substring(0, 100),
+              userName,
+              timestamp: parseFloat(msg.ts) * 1000
+            });
+          }
+        }
       }
     }
 
     // Sort by timestamp
     newMessages.sort((a, b) => b.timestamp - a.timestamp);
 
-    res.json({
+    const responseData = {
       authenticated: true,
       unreadCount: newMessages.length,
       messages: newMessages.slice(0, 10),
       lastSeen
-    });
+    };
+
+    // Cache the response
+    cappedSet(slackUnreadCache, username, { data: responseData, timestamp: Date.now() });
+
+    res.json(responseData);
   } catch (e) {
     console.error('Slack unread check error:', e);
     if (e.data?.error === 'token_revoked' || e.data?.error === 'invalid_auth') {
@@ -4962,6 +5501,8 @@ app.post('/api/slack/mark-seen', async (req, res) => {
   }
 
   cappedSet(slackLastSeen, username, Date.now());
+  // Invalidate unread cache so next poll gets fresh data
+  slackUnreadCache.delete(username);
   res.json({ success: true, lastSeen: Date.now() });
 });
 
