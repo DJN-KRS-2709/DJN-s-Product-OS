@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Target, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings } from 'lucide-react'
+import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
 
@@ -152,22 +152,6 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           Dashboard
         </div>
         <div
-          className={`nav-item ${currentView === 'tasks' ? 'active' : ''}`}
-          onClick={() => onNavigate('/tasks')}
-          data-tour="tasks"
-        >
-          <CheckSquare />
-          Tasks
-        </div>
-        <div
-          className={`nav-item ${currentView === 'goals' || currentView === 'metrics' ? 'active' : ''}`}
-          onClick={() => onNavigate('/goals')}
-          data-tour="goals"
-        >
-          <Target />
-          Goals
-        </div>
-        <div
           className={`nav-item ${currentView === 'okrs' ? 'active' : ''}`}
           onClick={() => onNavigate('/okrs')}
         >
@@ -175,12 +159,12 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           OKRs
         </div>
         <div
-          className={`nav-item ${currentView === 'calendar' ? 'active' : ''}`}
-          onClick={() => onNavigate('/calendar')}
-          data-tour="calendar"
+          className={`nav-item ${currentView === 'metrics' ? 'active' : ''}`}
+          onClick={() => onNavigate('/metrics')}
+          data-tour="metrics"
         >
-          <Calendar />
-          Calendar
+          <TrendingUp />
+          Metrics
         </div>
         <div
           className={`nav-item ${currentView === 'updates' ? 'active' : ''}`}
@@ -192,6 +176,22 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           {slackUnread > 0 && (
             <span className="nav-badge">{slackUnread > 9 ? '9+' : slackUnread}</span>
           )}
+        </div>
+        <div
+          className={`nav-item ${currentView === 'tasks' ? 'active' : ''}`}
+          onClick={() => onNavigate('/tasks')}
+          data-tour="tasks"
+        >
+          <CheckSquare />
+          Tasks
+        </div>
+        <div
+          className={`nav-item ${currentView === 'calendar' ? 'active' : ''}`}
+          onClick={() => onNavigate('/calendar')}
+          data-tour="calendar"
+        >
+          <Calendar />
+          Calendar
         </div>
         <div
           className={`nav-item ${currentView === 'draw' ? 'active' : ''}`}

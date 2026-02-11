@@ -5,6 +5,7 @@ import Terminal from './Terminal'
 const MIN_WIDTH = 300
 const MAX_WIDTH = 1200
 const DEFAULT_WIDTH = 480
+const EXPANDED_WIDTH = 9999 // Effectively full width to sidebar
 
 function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
   // Use a ref for the ID counter to avoid StrictMode double-invocation issues
@@ -95,6 +96,9 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       // Request the panel to open (if not already)
       onRequestOpen?.()
 
+      // Expand terminal to full width when opening from task
+      setWidth(EXPANDED_WIDTH)
+
       const taskName = task.title.length > 20
         ? task.title.substring(0, 20) + '...'
         : task.title
@@ -109,6 +113,9 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
 
       onRequestOpen?.()
 
+      // Expand terminal to full width when opening from meeting
+      setWidth(EXPANDED_WIDTH)
+
       const meetingName = meeting.summary.length > 20
         ? meeting.summary.substring(0, 20) + '...'
         : meeting.summary
@@ -121,6 +128,9 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
 
       onRequestOpen?.()
 
+      // Expand terminal to full width when opening from Slack
+      setWidth(EXPANDED_WIDTH)
+
       const userName = message.userName.length > 15
         ? message.userName.substring(0, 15) + '...'
         : message.userName
@@ -132,6 +142,9 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       const { prompt } = event.detail
 
       onRequestOpen?.()
+
+      // Expand terminal to full width when opening from initiative
+      setWidth(EXPANDED_WIDTH)
 
       addTerminal('My Initiative', 'claude', prompt)
     }

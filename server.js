@@ -6245,8 +6245,10 @@ function generateDbtSql(metric, semanticModel, options = {}, catalog = null) {
     filters = []
   } = options;
 
-  // Get the time dimension from semantic model defaults
-  const timeDimension = semanticModel.defaults?.agg_time_dimension || 'created_date';
+  // Get the time dimension from semantic model defaults, resolving to the actual column expr
+  const timeDimName = semanticModel.defaults?.agg_time_dimension || 'created_date';
+  const timeDimDef = semanticModel.dimensions?.find(d => d.name === timeDimName);
+  const timeDimension = timeDimDef?.expr || timeDimName;
 
   // Resolve the model name from ref() syntax
   let tableName = semanticModel.model || '';
@@ -6296,7 +6298,16 @@ function generateDbtSql(metric, semanticModel, options = {}, catalog = null) {
     'all_time': '1=1'
   };
 
-  const dateFilter = dateRangeMap[dateRange] || dateRangeMap['last_12_months'];
+  let dateFilter;
+  if (typeof dateRange === 'object' && dateRange !== null) {
+    // Object form: { start, end } for custom date ranges
+    const parts = [];
+    if (dateRange.start) parts.push(`${timeDimension} >= '${dateRange.start}'`);
+    if (dateRange.end) parts.push(`${timeDimension} <= '${dateRange.end}'`);
+    dateFilter = parts.length > 0 ? parts.join(' AND ') : '1=1';
+  } else {
+    dateFilter = dateRangeMap[dateRange] || dateRangeMap['last_12_months'];
+  }
 
   // Build SELECT clause
   const selectParts = [`  ${periodExpr} AS period`];
@@ -6315,15 +6326,31 @@ function generateDbtSql(metric, semanticModel, options = {}, catalog = null) {
     const referencedMetrics = metric.type_params?.metrics || [];
     const measureAggregations = {};
 
+    let crossModelWarning = false;
     for (const refMetric of referencedMetrics) {
       const refMetricDef = catalog.metrics?.find(m => m.name === refMetric.name);
       if (refMetricDef && refMetricDef.type === 'simple') {
         const measureName = refMetricDef.type_params?.measure;
-        const measure = semanticModel.measures?.find(m => m.name === measureName);
+        // First check the current semantic model
+        let measure = semanticModel.measures?.find(m => m.name === measureName);
+        if (!measure) {
+          // Search across all semantic models for this measure
+          for (const sm of catalog.semanticModels || []) {
+            measure = sm.measures?.find(m => m.name === measureName);
+            if (measure) {
+              if (sm.name !== semanticModel.name) crossModelWarning = true;
+              break;
+            }
+          }
+        }
         if (measure) {
           measureAggregations[refMetric.name] = getAggExpr(measure);
         }
       }
+    }
+    if (crossModelWarning) {
+      // Derived metric references measures from multiple tables - can't generate a single query
+      throw new Error(`Derived metric '${metric.name}' references measures across multiple tables. Cross-model derived metrics are not yet supported.`);
     }
 
     // Build the derived expression by replacing metric names with their aggregations
@@ -6602,18 +6629,16 @@ app.get('/api/metrics/dbt/latest', async (req, res) => {
       return res.status(400).json({ error: `No semantic model found for metric '${metricName}'` });
     }
 
-    // If a date is provided, query for that specific date; otherwise get the latest
-    let dateRange = { start: null, end: null };
-    if (date) {
-      // Query for data up to and including the specified date
-      dateRange = { start: null, end: date };
-    }
+    // If a date is provided, query up to that date; otherwise get all data
+    const dateRange = date
+      ? { start: null, end: date }
+      : 'all_time';
 
     // Generate SQL to get the metric value (at specified date or latest)
     const sql = generateDbtSql(metric, semanticModel, {
       dimensions: [],
       timeGrain: 'day',
-      dateRange: dateRange,
+      dateRange,
       filters: []
     }, catalog);
 
@@ -6639,16 +6664,17 @@ app.get('/api/metrics/dbt/latest', async (req, res) => {
       });
     }
 
-    // Extract the metric value from the first row
-    // The metric value is typically in a column named after the measure
-    const measureName = metric.type_params?.measure || 'value';
-    const firstRow = rows[0];
-    const value = firstRow[measureName] !== undefined ? firstRow[measureName] : Object.values(firstRow).find(v => typeof v === 'number');
+    // Extract the metric value from the last row (latest period)
+    // The SQL aliases the metric column as the metric name
+    const lastRow = rows[rows.length - 1];
+    const value = lastRow[metricName] !== undefined
+      ? lastRow[metricName]
+      : Object.values(lastRow).find(v => typeof v === 'number');
 
     res.json({
       metricName,
       value,
-      data: firstRow,
+      data: lastRow,
       sql
     });
   } catch (error) {

@@ -1616,6 +1616,8 @@ a.nav-item {
 
 .terminal-panel.open {
   /* Width controlled by inline style for resizing */
+  /* Max width ensures it doesn't overflow when expanded */
+  max-width: calc(100vw - 240px); /* 240px = sidebar width */
   opacity: 1;
 }
 

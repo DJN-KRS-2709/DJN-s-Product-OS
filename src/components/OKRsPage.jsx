@@ -275,7 +275,10 @@ function ProgressBar({ current, target, confidence, unit, showValue = true }) {
 // Mini sparkline chart for trend
 function TrendMiniChart({ data, confidence }) {
   const color = getConfidenceColor(confidence)
-  const values = data.map(d => d.value)
+  const values = data.map(d => d.value).filter(v => typeof v === 'number' && !isNaN(v))
+
+  if (values.length < 2) return null
+
   const min = Math.min(...values)
   const max = Math.max(...values)
   const range = max - min || 1
