@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { MessageSquare, Send, Eye, Check, X, AlertCircle, Loader2, RefreshCw, Hash, Inbox, AtSign, Reply, Wand2, Key, Zap, ThumbsUp, HelpCircle, Clock, Undo2 } from 'lucide-react'
+import { MessageSquare, Send, Eye, Check, X, AlertCircle, Loader2, RefreshCw, Hash, Inbox, AtSign, Reply, Wand2, Key, Zap, ThumbsUp, HelpCircle, Clock, Undo2, Sparkles } from 'lucide-react'
 
 const SLACK_PREFS_KEY = 'pm-os-slack-prefs'
 
