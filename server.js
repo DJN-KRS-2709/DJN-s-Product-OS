@@ -7325,6 +7325,7 @@ wss.on('connection', async (ws) => {
     cwd: workingDir,
     env: {
       ...process.env,
+      CLAUDECODE: undefined, // Unset to allow Claude Code to run inside the embedded terminal
       PATH: fullPath,
       TERM: 'xterm-256color',
       SHELL: shell,

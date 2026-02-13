@@ -31,6 +31,18 @@ npm run test:ui          # Run tests with Playwright UI
 npm run demo             # Run demo test (headed)
 ```
 
+### Running from within Claude Code
+
+If you start the dev server from a Claude Code session, the `CLAUDECODE` environment variable is inherited by the process. This prevents Claude Code from launching inside PM OS's embedded terminal (xterm.js), with the error:
+
+> Error: Claude Code cannot be launched inside another Claude Code session.
+
+The server automatically strips this variable from the PTY environment (`server.js`). If you hit this issue elsewhere, unset it manually before starting the server:
+
+```bash
+unset CLAUDECODE && npm run dev
+```
+
 ## Architecture Overview
 
 PM OS is a React + Express application for managing product bets and team coordination.
