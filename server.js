@@ -118,6 +118,19 @@ app.use((req, res, next) => {
   next();
 });
 
+// Workspace guard — return clear error for workspace-dependent endpoints
+const WORKSPACE_FREE_PATHS = ['/api/health', '/api/config', '/api/events', '/api/analytics'];
+app.use('/api', (req, res, next) => {
+  if (WORKSPACE_ROOT) return next();
+  if (WORKSPACE_FREE_PATHS.some(p => req.baseUrl + req.path === p || (req.baseUrl + req.path).startsWith(p + '/'))) {
+    return next();
+  }
+  res.status(503).json({
+    error: 'No workspace configured',
+    hint: 'Set WORKSPACE_ROOT or WORKSPACE_REPO in .env.local. See .env.local.example for details.'
+  });
+});
+
 // ============================================
 // SSE (Server-Sent Events) for live updates
 // ============================================
