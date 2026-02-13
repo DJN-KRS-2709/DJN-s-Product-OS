@@ -297,7 +297,7 @@ let slackUserToken = process.env.SLACK_USER_TOKEN || null;
 // Option 2: OAuth flow (requires app setup)
 let slackClientId = process.env.SLACK_CLIENT_ID || null;
 let slackClientSecret = process.env.SLACK_CLIENT_SECRET || null;
-const SLACK_REDIRECT_URI = process.env.SLACK_REDIRECT_URI || `${BACKEND_URL}/api/auth/slack/callback`;
+const SLACK_REDIRECT_URI = process.env.SLACK_REDIRECT_URI || `${BACKEND_URL.replace(/^http:/, 'https:')}/api/auth/slack/callback`;
 
 // Track preferred Slack auth mode per user: 'token' or 'oauth'
 // Capped to prevent unbounded growth
