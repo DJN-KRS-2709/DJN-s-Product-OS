@@ -179,7 +179,7 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "jamals",
+      "owner": "pm-os",
       "repo": "pm-os"
     }
   }

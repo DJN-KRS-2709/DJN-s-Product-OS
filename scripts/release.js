@@ -37,7 +37,7 @@ for (let i = 0; i < args.length; i++) {
 
 // Configuration
 const GHE_HOST = 'ghe.spotify.net';
-const GHE_REPO = 'jamals/pm-os';
+const GHE_REPO = 'pm-os/pm-os';
 const DOWNLOAD_PAGE_URL = 'https://snow.spotify.net/s/pm-os/download.html';
 const projectRoot = path.join(__dirname, '..');
 const packageJsonPath = path.join(projectRoot, 'package.json');

@@ -18,7 +18,7 @@ The Epic automatically syncs to the FTI Jira project, creating a new FTI ticket.
 - **Service Account:** `fine-project@fine-pm-em-staff.iam.gserviceaccount.com`
 - **Default Parent Initiative:** `INIT-816` (FinE Enhancements)
 - **FinE Org:** `FinE - Product` (connected to FTI Jira project for Epic sync)
-- **Owner Email:** `jamals@spotify.com`
+- **Owner Email:** Derived from current user (`whoami`), e.g. `$(whoami)@spotify.com`
 - **Jira Instance:** `spotify.atlassian.net`
 - **Jira Project:** `FTI` (auto-synced from Groove Epics)
 
@@ -57,7 +57,7 @@ Parse the arguments to determine mode:
 Load credentials from the workspace environment:
 
 ```bash
-source /Users/jamals/workspace/ui/.env.local
+source ~/workspace/ui/.env.local
 ```
 
 Required variables:
@@ -86,7 +86,15 @@ Extract from the response:
 
 **For New Initiative mode:** Use the title from `--new "Title"` and prompt user for description.
 
-### 4. Generate Groove Token
+### 4. Resolve Owner Email
+
+Derive the owner email from the current system user:
+
+```bash
+OWNER_EMAIL="$(whoami)@spotify.com"
+```
+
+### 5. Generate Groove Token
 
 Get an access token via service account impersonation:
 
@@ -95,7 +103,7 @@ TOKEN=$(gcloud auth print-access-token \
   --impersonate-service-account=fine-project@fine-pm-em-staff.iam.gserviceaccount.com)
 ```
 
-### 5. Create Groove Initiative (New Initiative Mode Only)
+### 6. Create Groove Initiative (New Initiative Mode Only)
 
 **Skip this step for Enhancement mode** — enhancements use the existing INIT-816 parent.
 
@@ -113,7 +121,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
       "input": {
         "title": "[TITLE from --new flag]",
         "description": "[DESCRIPTION from user prompt]",
-        "ownerEmail": "jamals@spotify.com",
+        "ownerEmail": "$OWNER_EMAIL",
         "orgId": "[FINE_PRODUCT_ORG_ID]",
         "priority": "P2",
         "status": "IN_PLANNING"
@@ -126,7 +134,7 @@ Extract the created `initiative.id` from the response.
 
 **For Enhancement mode:** Use `INIT-816` as the parent initiative ID (skip this step).
 
-### 6. Create Groove DoD
+### 7. Create Groove DoD
 
 Create a Definition of Done linked to the Initiative:
 - **For enhancements:** Link to `INIT-816`
@@ -142,7 +150,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
       "input": {
         "title": "[TICKET_SUMMARY]",
         "description": "Definition of Done for [TICKET_SUMMARY]\n\nJira: https://spotify.atlassian.net/browse/FTI-XXX",
-        "ownerEmail": "jamals@spotify.com",
+        "ownerEmail": "$OWNER_EMAIL",
         "orgId": "[FINE_PRODUCT_ORG_ID]",
         "initiativeId": "[INIT-816 or NEW_INITIATIVE_ID]",
         "priority": "must",
@@ -156,7 +164,7 @@ Extract the created DoD `id` from the response.
 
 **Required fields:** `title`, `description`, `ownerEmail`, `orgId`, `initiativeId`
 
-### 7. Create Groove Epic (Syncs to Jira)
+### 8. Create Groove Epic (Syncs to Jira)
 
 Create an Epic under the DoD. This will automatically sync to the FTI Jira project:
 
@@ -171,7 +179,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
         "title": "[TITLE]",
         "description": "[DESCRIPTION]",
         "definitionOfDoneId": "[DOD_ID from step 6]",
-        "ownerEmail": "jamals@spotify.com",
+        "ownerEmail": "$OWNER_EMAIL",
         "orgId": "[FINE_PRODUCT_ORG_ID]",
         "status": "BACKLOG"
       }
@@ -189,7 +197,7 @@ Extract from response:
 
 **Note:** The `jiraIssueKey` may take a few seconds to populate after sync.
 
-### 8. Update Original Jira Ticket with Groove Links (Enhancement Mode Only)
+### 9. Update Original Jira Ticket with Groove Links (Enhancement Mode Only)
 
 **Skip for New Initiative mode** — there's no original ticket to update. The synced Epic creates a new FTI ticket.
 
@@ -260,7 +268,7 @@ curl -s -X POST \
   "https://spotify.atlassian.net/rest/api/3/issue/FTI-XXX/comment"
 ```
 
-### 9. Output Summary
+### 10. Output Summary
 
 Display a summary of what was created:
 

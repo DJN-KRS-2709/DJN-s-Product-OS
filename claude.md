@@ -59,7 +59,7 @@ The app's content (domains, bets, goals, tasks, etc.) is stored in a **separate 
 
 1. **Git repo mode** (for local development with git access):
    ```bash
-   WORKSPACE_REPO=ghe.spotify.net:jamals/workspace.git
+   WORKSPACE_REPO=ghe.spotify.net:pm-os/workspace.git
    ```
    - On startup, clones repo to `workspace-data/` (or pulls if already present)
    - Content changes are automatically committed and pushed (5-second debounce)
@@ -806,8 +806,8 @@ Jira is used for tracking bets and progress. **Epics are created via Groove sync
 
 - **Jira instance:** `spotify.atlassian.net`
 - **Project:** `FTI` (Financial Technology & Infrastructure)
-- **Default assignee account ID:** `617efbb62097220071771971` (Jamal)
-- **Credentials:** Load `JIRA_EMAIL` and `JIRA_API_TOKEN` from `/Users/jamals/workspace/ui/.env.local`
+- **Assignee:** Determined by current user
+- **Credentials:** Load `JIRA_EMAIL` and `JIRA_API_TOKEN` from `~/workspace/ui/.env.local`
 
 ### How Epics Are Created
 
@@ -831,7 +831,7 @@ Use the Jira API for:
 When breaking down a bet into implementation tasks, create them as **subtasks** of the synced Epic:
 
 ```bash
-source /Users/jamals/workspace/ui/.env.local
+source ~/workspace/ui/.env.local
 
 curl -s -X POST \
   -H "Authorization: Basic $(echo -n "$JIRA_EMAIL:$JIRA_API_TOKEN" | base64)" \
@@ -956,7 +956,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
       "input": {
         "title": "[Bet Name]: [Short description]",
         "description": "[Success criteria - what does done look like?]",
-        "ownerEmail": "jamals@spotify.com",
+        "ownerEmail": "[USER]@spotify.com",
         "orgId": "[your GROOVE_ORG_ID]",
         "initiativeId": "INIT-816",
         "priority": "must",
@@ -996,7 +996,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
         "title": "[Epic Name]",
         "description": "[What needs to be done]",
         "definitionOfDoneId": "[DoD ID from above]",
-        "ownerEmail": "jamals@spotify.com",
+        "ownerEmail": "[USER]@spotify.com",
         "orgId": "[your GROOVE_ORG_ID]",
         "status": "BACKLOG"
       }
@@ -1034,7 +1034,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
       "input": {
         "title": "[Initiative Name]",
         "description": "[Strategic context and goals]",
-        "ownerEmail": "jamals@spotify.com",
+        "ownerEmail": "[USER]@spotify.com",
         "orgId": "[your GROOVE_ORG_ID]",
         "priority": "P2",
         "status": "IN_PLANNING"
@@ -1089,7 +1089,7 @@ curl -s -X POST https://work-graph-internal.spotify.net/graphql \
       "input": {
         "title": "[Enhancement Name]",
         "description": "[Success criteria - what does done look like?]",
-        "ownerEmail": "jamals@spotify.com",
+        "ownerEmail": "[USER]@spotify.com",
         "orgId": "[your GROOVE_ORG_ID]",
         "initiativeId": "INIT-816",
         "priority": "must"
@@ -1161,7 +1161,7 @@ snow deploy -n "<bet-name>" -b "<path-to-bet-directory>" --no-build -y
 
 **Example:**
 ```bash
-snow deploy -n "self-serve-adjustments" -b "/Users/jamals/workspace/domains/adjustments/self-serve adjustments" --no-build -y
+snow deploy -n "self-serve-adjustments" -b "~/workspace/domains/adjustments/self-serve adjustments" --no-build -y
 ```
 
 **Result:** `https://snow.spotify.net/s/self-serve-adjustments`

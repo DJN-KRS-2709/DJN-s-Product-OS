@@ -19,12 +19,22 @@ This skill helps schedule meetings by:
 ## Configuration
 
 - **API Base URL:** `http://localhost:31415`
-- **Default User:** `jamals`
+- **Current User:** Derived from system user (`whoami`)
 - **Default Duration:** 30 minutes
 - **Working Hours:** 9:00 - 18:00 Europe/Stockholm
 - **Default Search Window:** Next 5 business days
 
 ## Instructions
+
+### Step 0: Resolve Current User
+
+Derive the current user from the system:
+
+```bash
+USER=$(whoami)
+```
+
+Use `$USER` for all API calls (query param `?user=$USER`).
 
 ### Step 1: Parse Meeting Request
 
@@ -46,7 +56,7 @@ If any required information is missing, ask the user.
 Use the find-slots API to query availability:
 
 ```bash
-curl -s -X POST "http://localhost:31415/api/calendar/find-slots?user=jamals" \
+curl -s -X POST "http://localhost:31415/api/calendar/find-slots?user=$USER" \
   -H "Content-Type: application/json" \
   -d '{
     "attendees": ["attendee1@spotify.com", "attendee2@spotify.com"],
@@ -64,7 +74,7 @@ The response will include:
     {"start": "2024-01-15T10:00:00Z", "end": "2024-01-15T10:30:00Z"},
     {"start": "2024-01-15T14:00:00Z", "end": "2024-01-15T14:30:00Z"}
   ],
-  "attendees": ["jamals@spotify.com", "attendee1@spotify.com"],
+  "attendees": ["$USER@spotify.com", "attendee1@spotify.com"],
   "durationMinutes": 30
 }
 ```
@@ -88,7 +98,7 @@ Which slot works best? (Enter 1-5, or describe a different time preference)
 If no slots are available within the time window, analyze the user's calendar for reschedulable meetings:
 
 ```bash
-curl -s -X POST "http://localhost:31415/api/calendar/events-in-range?user=jamals" \
+curl -s -X POST "http://localhost:31415/api/calendar/events-in-range?user=$USER" \
   -H "Content-Type: application/json" \
   -d '{
     "timeMin": "2024-01-15T00:00:00Z",
@@ -146,7 +156,7 @@ Would you like me to:
 Once the user confirms a slot, create the event:
 
 ```bash
-curl -s -X POST "http://localhost:31415/api/calendar/events?user=jamals" \
+curl -s -X POST "http://localhost:31415/api/calendar/events?user=$USER" \
   -H "Content-Type: application/json" \
   -d '{
     "summary": "Meeting Title",
@@ -190,7 +200,7 @@ Use Europe/Stockholm timezone (+01:00 in winter, +02:00 in summer).
 **Not authenticated:**
 ```
 You need to connect your Google Calendar first.
-Go to http://localhost:31415/api/auth/google/login?user=jamals to authenticate.
+Go to http://localhost:31415/api/auth/google/login?user=$USER to authenticate.
 ```
 
 **Invalid attendee email:**

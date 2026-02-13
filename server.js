@@ -1844,7 +1844,7 @@ const CONFIG_SCHEMA = {
   grooveParentInitiative: { envVar: 'GROOVE_PARENT_INITIATIVE', default: 'INIT-816',                                                 sensitive: false, reload: 'hot'        },
   jiraBaseUrl:            { envVar: 'JIRA_BASE_URL',            default: 'https://spotify.atlassian.net',                            sensitive: false, reload: 'hot'        },
   netsuiteServiceAccount: { envVar: 'NETSUITE_SERVICE_ACCOUNT', default: '',                                                         sensitive: false, reload: 'hot'        },
-  dbtRepo:                { envVar: 'DBT_REPO',                 default: 'git@ghe.spotify.net:jamals/pm-os-dbt.git',                 sensitive: false, reload: 'restart'    },
+  dbtRepo:                { envVar: 'DBT_REPO',                 default: 'git@ghe.spotify.net:pm-os/metrics.git',                 sensitive: false, reload: 'restart'    },
   dbtRepoUrl:             { envVar: 'DBT_REPO_URL',             default: 'https://ghe.spotify.net/pm-os/metrics',                    sensitive: false, reload: 'hot'        },
 };
 
@@ -4741,7 +4741,10 @@ app.post('/api/groove/link', express.json(), async (req, res) => {
     return res.status(400).json({ error: 'betName and statusPath required' });
   }
 
-  const ownerEmail = user ? `${user}@spotify.com` : 'jamals@spotify.com';
+  if (!user) {
+    return res.status(400).json({ error: 'user is required' });
+  }
+  const ownerEmail = `${user}@spotify.com`;
 
   try {
     let initiativeId;

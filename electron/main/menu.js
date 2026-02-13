@@ -236,7 +236,7 @@ function createMenu(mainWindow) {
         {
           label: 'Report Issue...',
           click: async () => {
-            await shell.openExternal('https://github.com/jamals/pm-os/issues');
+            await shell.openExternal('https://ghe.spotify.net/pm-os/pm-os/issues');
           }
         }
       ]
