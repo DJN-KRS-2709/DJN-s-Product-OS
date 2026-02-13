@@ -3,7 +3,7 @@ const pty = require('node-pty');
 const fs = require('fs');
 const { PORT, WORKSPACE_ROOT } = require('../lib/shared');
 
-module.exports = function(server) {
+module.exports = function(server, { isDev, isElectron, token } = {}) {
   const wss = new WebSocket.Server({ noServer: true });
 
   // Handle WebSocket upgrade for /terminal path
@@ -11,6 +11,16 @@ module.exports = function(server) {
     const url = new URL(request.url, `http://localhost:${PORT}`);
 
     if (url.pathname === '/terminal') {
+      // Authenticate WebSocket connections in non-dev mode
+      if (!isDev && !isElectron) {
+        const authHeader = request.headers.authorization;
+        const reqToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+        if (!token || reqToken !== token) {
+          socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      }
       wss.handleUpgrade(request, socket, head, (ws) => {
         wss.emit('connection', ws, request);
       });

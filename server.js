@@ -79,6 +79,67 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 
+// --- Security: Username validation ---
+function sanitizeUsername(input) {
+  if (!input) return null;
+  if (typeof input !== 'string') return null;
+  // Allow alphanumeric, underscore, hyphen, dot, @ (email format), max 256 chars
+  return input.match(/^[a-zA-Z0-9._@-]{1,256}$/) ? input : null;
+}
+
+// --- Security: Authentication middleware ---
+const PM_OS_TOKEN = process.env.PM_OS_TOKEN;
+const isDev = process.env.NODE_ENV !== 'production';
+
+function authenticateUser(req, res, next) {
+  // Extract bearer token
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7);
+    if (PM_OS_TOKEN && token === PM_OS_TOKEN) {
+      req.authenticated = true;
+    }
+  }
+
+  // Extract and validate username from header or query param
+  const rawUser = req.query.user || req.headers['x-pm-user'];
+  req.user = sanitizeUsername(rawUser) || null;
+
+  // In development / Electron mode, allow unauthenticated access
+  if (isDev || isElectron) {
+    req.authenticated = true;
+  }
+
+  next();
+}
+
+// Require authentication for sensitive endpoints
+function requireAuth(req, res, next) {
+  if (!req.authenticated) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  next();
+}
+
+// Apply authentication middleware to all API routes
+app.use('/api', authenticateUser);
+
+// --- Security: Error sanitization ---
+function sanitizeError(error) {
+  const message = error.message || 'Internal server error';
+  // In production, strip internal details
+  if (!isDev) {
+    // Remove file system paths
+    const cleaned = message
+      .replace(/\/[^\s:]+\.(js|ts|json|mjs)/g, '[path]')
+      .replace(/at\s+.+\(.+\)/g, '')
+      .replace(/Error:\s*/g, '');
+    // Truncate long error messages
+    return cleaned.length > 200 ? cleaned.slice(0, 200) + '...' : cleaned;
+  }
+  return message;
+}
+
 // Analytics middleware - track API response times
 app.use((req, res, next) => {
   // Skip analytics endpoints to avoid recursion
@@ -319,7 +380,7 @@ if (WORKSPACE_ROOT) {
 const server = http.createServer(app);
 
 // Terminal WebSocket
-setupTerminal(server);
+setupTerminal(server, { isDev, isElectron, token: PM_OS_TOKEN });
 
 // Serve static files in production or Electron mode
 const shouldServeStatic = process.env.NODE_ENV === 'production' || process.env.ELECTRON_MODE === 'true';
