@@ -4,7 +4,7 @@ import { MessageSquare, Send, Eye, Check, X, AlertCircle, Loader2, RefreshCw, Ha
 const SLACK_PREFS_KEY = 'pm-os-slack-prefs'
 
 // Bot approval status - set to true once Slack app is approved by workspace admins
-const SLACK_BOT_APPROVED = false
+
 
 // Demo inbox messages for onboarding tour
 const getDemoInboxMessages = () => [
@@ -918,14 +918,7 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
         </div>
       )}
 
-      {!SLACK_BOT_APPROVED && (
-        <div className="slack-pending-approval-banner">
-          <AlertCircle size={16} />
-          <span>
-            <strong>Sending disabled:</strong> The Slack app is pending approval by workspace admins. You can view your inbox and mentions, but sending messages is temporarily disabled.
-          </span>
-        </div>
-      )}
+
 
       {duplicateWarning && (
         <div className="slack-duplicate-warning">
@@ -1098,8 +1091,8 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
                           <button
                             className="btn primary"
                             onClick={() => sendReply(msg)}
-                            disabled={!SLACK_BOT_APPROVED || sending || !replyDraft.trim()}
-                            title={!SLACK_BOT_APPROVED ? 'Sending is disabled until the Slack app is approved by workspace admins' : ''}
+                            disabled={sending || !replyDraft.trim()}
+                            title=""
                           >
                             {sending ? <Loader2 className="spinner" size={14} /> : <Reply size={14} />}
                             Send Reply
@@ -1240,8 +1233,8 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
                   <button
                     className="btn primary"
                     onClick={sendBetUpdates}
-                    disabled={!SLACK_BOT_APPROVED || sending || !updateChannel || selectedBets.size === 0}
-                    title={!SLACK_BOT_APPROVED ? 'Sending is disabled until the Slack app is approved by workspace admins' : ''}
+                    disabled={sending || !updateChannel || selectedBets.size === 0}
+                    title=""
                   >
                     {sending ? <Loader2 className="spinner" size={16} /> : <Send size={16} />}
                     Send Updates
@@ -1317,8 +1310,8 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
               <button
                 className="btn primary"
                 onClick={sendFreeformMessage}
-                disabled={!SLACK_BOT_APPROVED || sending || !freeformChannel || !freeformMessage.trim()}
-                title={!SLACK_BOT_APPROVED ? 'Sending is disabled until the Slack app is approved by workspace admins' : ''}
+                disabled={sending || !freeformChannel || !freeformMessage.trim()}
+                title=""
               >
                 {sending ? <Loader2 className="spinner" size={16} /> : <Send size={16} />}
                 Send Message
@@ -1427,8 +1420,8 @@ function SlackPage({ currentUser, demoMode, embedded = false }) {
                   <button
                     className="btn primary"
                     onClick={sendThoughtLeadership}
-                    disabled={!SLACK_BOT_APPROVED || sending || !tlChannel || !tlDraft.trim()}
-                    title={!SLACK_BOT_APPROVED ? 'Sending is disabled until the Slack app is approved by workspace admins' : ''}
+                    disabled={sending || !tlChannel || !tlDraft.trim()}
+                    title=""
                   >
                     {sending ? <Loader2 className="spinner" size={16} /> : <Send size={16} />}
                     Send Message

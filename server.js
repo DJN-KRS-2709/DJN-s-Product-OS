@@ -996,7 +996,9 @@ app.get('/api/integrations/status', async (req, res) => {
         const currentMode = slackAuthMode.get(username) || (slackUserToken ? 'token' : 'oauth');
         const tokenAvailable = !!slackUserToken;
         let authenticated = false;
-        if (currentMode === 'token' && slackUserToken) {
+        if (currentMode === 'disconnected') {
+          authenticated = false;
+        } else if (currentMode === 'token' && slackUserToken) {
           authenticated = true;
         } else if (username) {
           const tokens = await loadSlackTokens(username);
@@ -1587,16 +1589,16 @@ app.get('/api/recent-wins', async (req, res) => {
         // Query Jira for recently resolved epics in FTI project
         // Try to use default service account if no user token available
         const user = req.query.user;
-        let jiraToken = user ? await loadJiraToken(user) : null;
+        let jiraData = user ? await loadJiraToken(user) : null;
 
         // If no user token, we might still have service auth available
-        if (!jiraToken && process.env.JIRA_SERVICE_TOKEN) {
-          jiraToken = process.env.JIRA_SERVICE_TOKEN;
+        if (!jiraData && process.env.JIRA_SERVICE_TOKEN) {
+          jiraData = { token: process.env.JIRA_SERVICE_TOKEN, email: process.env.JIRA_SERVICE_EMAIL || 'pm-os@spotify.com' };
         }
 
-        if (jiraToken) {
-          const jiraEmail = user ? `${user}@spotify.com` : process.env.JIRA_SERVICE_EMAIL || 'pm-os@spotify.com';
-          const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+        if (jiraData) {
+          const jiraEmail = jiraData.email || (user ? `${user}@spotify.com` : 'pm-os@spotify.com');
+          const auth = Buffer.from(`${jiraEmail}:${jiraData.token}`).toString('base64');
 
           // Query for resolved/done epics in the last 90 days
           const jqlQuery = 'project=FTI AND type=Epic AND status=Done AND updated >= -90d ORDER BY updated DESC';
@@ -3771,8 +3773,20 @@ function getJiraSecretName(username) {
 }
 
 // Load Jira token for user from Secret Manager (with local fallback)
+// Returns { token, email } or null. Backwards-compatible with plain token strings.
 async function loadJiraToken(username) {
   if (!username) return null;
+
+  const parseTokenData = (raw) => {
+    const trimmed = raw.trim();
+    // New format: JSON with token and email
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed.token) return { token: parsed.token.trim(), email: parsed.email ? parsed.email.trim() : null };
+    } catch {}
+    // Legacy format: plain token string
+    return { token: trimmed, email: null };
+  };
 
   const client = getSecretManagerClient();
   if (client) {
@@ -3786,7 +3800,7 @@ async function loadJiraToken(username) {
       );
       if (result) {
         const [version] = result;
-        return version.payload.data.toString('utf8');
+        return parseTokenData(version.payload.data.toString('utf8'));
       }
       console.log('Jira token load from Secret Manager timed out, trying local fallback');
     } catch (e) {
@@ -3802,15 +3816,17 @@ async function loadJiraToken(username) {
   const tokenPath = path.join(__dirname, `.jira-token-${username}.json`);
   try {
     const data = await fs.readFile(tokenPath, 'utf8');
-    return JSON.parse(data).token;
+    return parseTokenData(data);
   } catch (e) {
     return null;
   }
 }
 
 // Save Jira token for user to Secret Manager (with local fallback)
-async function saveJiraToken(username, token) {
+async function saveJiraToken(username, token, email) {
   if (!username) return false;
+
+  const payload = email ? JSON.stringify({ token, email }) : token;
 
   const client = getSecretManagerClient();
   if (client) {
@@ -3836,7 +3852,7 @@ async function saveJiraToken(username, token) {
       // Add the new version
       await client.addSecretVersion({
         parent: secretName,
-        payload: { data: Buffer.from(token, 'utf8') }
+        payload: { data: Buffer.from(payload, 'utf8') }
       });
 
       console.log(`Saved Jira token to Secret Manager for ${username}`);
@@ -3849,7 +3865,7 @@ async function saveJiraToken(username, token) {
   // Local fallback
   const tokenPath = path.join(__dirname, `.jira-token-${username}.json`);
   try {
-    await fs.writeFile(tokenPath, JSON.stringify({ token }, null, 2));
+    await fs.writeFile(tokenPath, JSON.stringify({ token, email }, null, 2));
     return true;
   } catch (e) {
     console.error('Error saving Jira token:', e);
@@ -4170,21 +4186,21 @@ app.get('/api/jira/status', async (req, res) => {
     return res.status(400).json({ error: 'Username required' });
   }
 
-  const token = await loadJiraToken(username);
+  const jiraData = await loadJiraToken(username);
   res.json({
-    authenticated: !!token,
-    email: token ? `${username}@spotify.com` : null
+    authenticated: !!jiraData,
+    email: jiraData ? (jiraData.email || `${username}@spotify.com`) : null
   });
 });
 
 app.post('/api/jira/token', express.json(), async (req, res) => {
-  const { user, token } = req.body;
+  const { user, email, token } = req.body;
   if (!user || !token) {
     return res.status(400).json({ error: 'User and token required' });
   }
 
   // Validate the token by making a test API call
-  const jiraEmail = `${user}@spotify.com`;
+  const jiraEmail = email ? email.trim() : `${user}@spotify.com`;
   const auth = Buffer.from(`${jiraEmail}:${token}`).toString('base64');
 
   try {
@@ -4217,7 +4233,7 @@ app.post('/api/jira/token', express.json(), async (req, res) => {
     const userData = await testResponse.json();
 
     // Token is valid, save it
-    if (await saveJiraToken(user, token)) {
+    if (await saveJiraToken(user, token, jiraEmail)) {
       res.json({
         success: true,
         verified: true,
@@ -4350,15 +4366,14 @@ app.post('/api/report/send', async (req, res) => {
     return res.status(400).json({ error: 'User required' });
   }
 
-  const jiraToken = await loadJiraToken(user);
-  if (!jiraToken) {
+  const jiraData = await loadJiraToken(user);
+  if (!jiraData) {
     return res.status(401).json({
       error: 'Jira not configured. Please add your API token.'
     });
   }
 
-  // Derive email from username
-  const jiraEmail = `${user}@spotify.com`;
+  const jiraEmail = jiraData.email || `${user}@spotify.com`;
   const results = [];
 
   for (const ticket of tickets) {
@@ -4373,7 +4388,7 @@ app.post('/api/report/send', async (req, res) => {
     }
 
     try {
-      const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+      const auth = Buffer.from(`${jiraEmail}:${jiraData.token}`).toString('base64');
       const response = await fetch(`${getConfig('jiraBaseUrl')}/rest/api/2/issue/${ticket.jiraTicket}/comment`, {
         method: 'POST',
         headers: {
@@ -4511,8 +4526,8 @@ app.post('/api/jira/update-description', express.json(), async (req, res) => {
   }
 
   // Load Jira token
-  const jiraToken = await loadJiraToken(user);
-  if (!jiraToken) {
+  const jiraData = await loadJiraToken(user);
+  if (!jiraData) {
     return res.status(401).json({ error: 'Jira not configured. Please add your API token.' });
   }
 
@@ -4601,8 +4616,8 @@ Write only the description text, nothing else.`;
     };
 
     // Update Jira epic description
-    const jiraEmail = `${user}@spotify.com`;
-    const auth = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+    const jiraEmail = jiraData.email || `${user}@spotify.com`;
+    const auth = Buffer.from(`${jiraEmail}:${jiraData.token}`).toString('base64');
 
     const jiraResponse = await fetch(`${getConfig('jiraBaseUrl')}/rest/api/3/issue/${jiraTicket}`, {
       method: 'PUT',
@@ -4990,7 +5005,10 @@ app.get('/api/auth/slack/status', async (req, res) => {
     let authenticated = false;
     let teamName = null;
 
-    if (currentMode === 'token' && slackUserToken) {
+    if (currentMode === 'disconnected') {
+      // User explicitly disconnected
+      authenticated = false;
+    } else if (currentMode === 'token' && slackUserToken) {
       authenticated = true;
       teamName = 'Shared token';
     } else if (username) {
@@ -5002,7 +5020,7 @@ app.get('/api/auth/slack/status', async (req, res) => {
     res.json({
       authenticated,
       teamName,
-      mode: currentMode,
+      mode: currentMode === 'disconnected' ? (slackUserToken ? 'token' : 'oauth') : currentMode,
       tokenAvailable,
       oauthAvailable
     });
@@ -5056,6 +5074,7 @@ app.post('/api/auth/slack/logout', async (req, res) => {
     return res.status(400).json({ error: 'Username required' });
   }
   await clearSlackTokens(username);
+  cappedSet(slackAuthMode, username, 'disconnected');
   res.json({ success: true });
 });
 

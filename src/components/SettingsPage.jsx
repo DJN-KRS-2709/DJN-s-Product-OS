@@ -77,6 +77,7 @@ function IntegrationsTab({ currentUser }) {
   // Jira configuration form
   const [showJiraForm, setShowJiraForm] = useState(false)
   const [jiraToken, setJiraToken] = useState('')
+  const [jiraEmail, setJiraEmail] = useState('')
   const [jiraSaving, setJiraSaving] = useState(false)
   const [jiraError, setJiraError] = useState(null)
   const [jiraSuccess, setJiraSuccess] = useState(null)
@@ -144,7 +145,7 @@ function IntegrationsTab({ currentUser }) {
       const res = await fetch('/api/jira/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: currentUser, token: jiraToken.trim() })
+        body: JSON.stringify({ user: currentUser, email: jiraEmail.trim(), token: jiraToken.trim() })
       })
 
       const data = await res.json()
@@ -300,6 +301,16 @@ function IntegrationsTab({ currentUser }) {
                   </div>
                   <div className="form-row">
                     <input
+                      type="email"
+                      placeholder="Atlassian account email"
+                      value={jiraEmail}
+                      onChange={(e) => setJiraEmail(e.target.value)}
+                      className="form-input"
+                      autoComplete="email"
+                    />
+                  </div>
+                  <div className="form-row">
+                    <input
                       type="password"
                       placeholder="Paste your Jira API token"
                       value={jiraToken}
@@ -307,7 +318,7 @@ function IntegrationsTab({ currentUser }) {
                       className="form-input"
                       autoComplete="off"
                     />
-                    <button type="submit" className="btn-primary-sm" disabled={jiraSaving || !jiraToken.trim()}>
+                    <button type="submit" className="btn-primary-sm" disabled={jiraSaving || !jiraToken.trim() || !jiraEmail.trim()}>
                       {jiraSaving ? <Loader2 size={14} className="spin" /> : 'Save'}
                     </button>
                   </div>
