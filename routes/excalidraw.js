@@ -3,26 +3,28 @@ const fs = require('fs').promises;
 const { WORKSPACE_ROOT, OPENAI_BASE_URL, safePath, scheduleCommitAndPush } = require('../lib/shared');
 const { getOpenAiApiKey } = require('../lib/secrets');
 
-// Excalidraw directories
-const EXCALIDRAW_DIR = path.join(WORKSPACE_ROOT, '.excalidraw');
-const EXCALIDRAW_LIBRARY_FILE = path.join(WORKSPACE_ROOT, '.excalidraw', 'library.json');
+// Excalidraw directories (computed lazily since WORKSPACE_ROOT may not be set at load time)
+function getExcalidrawDir() { return path.join(WORKSPACE_ROOT, '.excalidraw'); }
+function getExcalidrawLibraryFile() { return path.join(WORKSPACE_ROOT, '.excalidraw', 'library.json'); }
 
 // Shared diagrams directory (stored in workspace for git tracking)
-const SHARED_DIAGRAMS_DIR = WORKSPACE_ROOT
-  ? path.join(WORKSPACE_ROOT, 'diagrams')
-  : path.join(__dirname, '..', '.pm-os', 'diagrams');
+function getSharedDiagramsDir() {
+  return WORKSPACE_ROOT
+    ? path.join(WORKSPACE_ROOT, 'diagrams')
+    : path.join(__dirname, '..', '.pm-os', 'diagrams');
+}
 
 // Ensure excalidraw directory exists
 async function ensureExcalidrawDir() {
   try {
-    await fs.mkdir(EXCALIDRAW_DIR, { recursive: true });
+    await fs.mkdir(getExcalidrawDir(), { recursive: true });
   } catch (e) {
     // Directory already exists
   }
 }
 
 async function ensureSharedDiagramsDir() {
-  await fs.mkdir(SHARED_DIAGRAMS_DIR, { recursive: true });
+  await fs.mkdir(getSharedDiagramsDir(), { recursive: true });
 }
 
 // Helper: Get system prompt based on diagram type
@@ -110,7 +112,7 @@ module.exports = function(app) {
   app.get('/api/excalidraw/library', async (req, res) => {
     try {
       await ensureExcalidrawDir();
-      const data = await fs.readFile(EXCALIDRAW_LIBRARY_FILE, 'utf-8');
+      const data = await fs.readFile(getExcalidrawLibraryFile(), 'utf-8');
       res.json(JSON.parse(data));
     } catch (e) {
       if (e.code === 'ENOENT') {
@@ -129,7 +131,7 @@ module.exports = function(app) {
       if (!Array.isArray(libraryItems)) {
         return res.status(400).json({ error: 'libraryItems must be an array' });
       }
-      await fs.writeFile(EXCALIDRAW_LIBRARY_FILE, JSON.stringify({ libraryItems }, null, 2));
+      await fs.writeFile(getExcalidrawLibraryFile(), JSON.stringify({ libraryItems }, null, 2));
       res.json({ ok: true, count: libraryItems.length });
     } catch (e) {
       console.error('Error saving library:', e);
@@ -142,7 +144,7 @@ module.exports = function(app) {
   app.get('/api/excalidraw/list', async (req, res) => {
     try {
       await ensureExcalidrawDir();
-      const files = await fs.readdir(EXCALIDRAW_DIR);
+      const files = await fs.readdir(getExcalidrawDir());
       const drawings = files
         .filter(f => f.endsWith('.excalidraw'))
         .map(f => f.replace('.excalidraw', ''));
@@ -157,7 +159,7 @@ module.exports = function(app) {
       const name = req.query.name;
       if (!name) return res.status(400).json({ error: 'Name required' });
 
-      const filePath = safePath(EXCALIDRAW_DIR, `${name}.excalidraw`);
+      const filePath = safePath(getExcalidrawDir(), `${name}.excalidraw`);
       const content = await fs.readFile(filePath, 'utf-8');
       res.json(JSON.parse(content));
     } catch (e) {
@@ -171,7 +173,7 @@ module.exports = function(app) {
       const { name, elements, appState } = req.body;
       if (!name) return res.status(400).json({ error: 'Name required' });
 
-      const filePath = safePath(EXCALIDRAW_DIR, `${name}.excalidraw`);
+      const filePath = safePath(getExcalidrawDir(), `${name}.excalidraw`);
       await fs.writeFile(filePath, JSON.stringify({ elements, appState }, null, 2));
       res.json({ success: true });
     } catch (e) {
@@ -184,7 +186,7 @@ module.exports = function(app) {
       const name = req.query.name;
       if (!name) return res.status(400).json({ error: 'Name required' });
 
-      const filePath = safePath(EXCALIDRAW_DIR, `${name}.excalidraw`);
+      const filePath = safePath(getExcalidrawDir(), `${name}.excalidraw`);
       await fs.unlink(filePath);
       res.json({ success: true });
     } catch (e) {
@@ -652,7 +654,7 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
         createdBy: req.query.user || req.headers['x-pm-user'] || 'anonymous'
       };
 
-      const filePath = path.join(SHARED_DIAGRAMS_DIR, `${id}.excalidraw`);
+      const filePath = path.join(getSharedDiagramsDir(), `${id}.excalidraw`);
       await fs.writeFile(filePath, JSON.stringify(diagramData, null, 2));
 
       // Trigger workspace commit if in repo mode
@@ -671,7 +673,7 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
       const { id } = req.params;
       if (!id) return res.status(400).json({ error: 'ID required' });
 
-      const filePath = path.join(SHARED_DIAGRAMS_DIR, `${id}.excalidraw`);
+      const filePath = path.join(getSharedDiagramsDir(), `${id}.excalidraw`);
       const content = await fs.readFile(filePath, 'utf-8');
       res.json(JSON.parse(content));
     } catch (e) {
@@ -686,13 +688,13 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
   app.get('/api/diagrams', async (req, res) => {
     try {
       await ensureSharedDiagramsDir();
-      const files = await fs.readdir(SHARED_DIAGRAMS_DIR);
+      const files = await fs.readdir(getSharedDiagramsDir());
       const diagrams = [];
 
       for (const file of files) {
         if (!file.endsWith('.excalidraw')) continue;
         try {
-          const content = await fs.readFile(path.join(SHARED_DIAGRAMS_DIR, file), 'utf-8');
+          const content = await fs.readFile(path.join(getSharedDiagramsDir(), file), 'utf-8');
           const data = JSON.parse(content);
           diagrams.push({
             id: data.id,
