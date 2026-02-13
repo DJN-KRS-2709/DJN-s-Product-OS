@@ -55,12 +55,11 @@ Every bet, decision, and update lives in structured markdown that AI can read an
 ```
 domains/
 ├── payments/
-│   └── 01_active_bets/
-│       └── revenue-reconciliation/
-│           ├── hypothesis.md
-│           ├── status.md
-│           ├── evidence.md
-│           └── decision_log.md
+│   └── revenue-reconciliation/
+│       ├── hypothesis.md
+│       ├── status.md
+│       ├── evidence.md
+│       └── decision_log.md
 ```
 
 ### AI-native skills
@@ -187,31 +186,7 @@ That's it. The app installs to your Applications folder and opens automatically.
 
 ### For developers
 
-<details>
-<summary>For developers who want full control</summary>
-
-```bash
-git clone git@ghe.spotify.net:pm-os/pm-os.git
-cd pm-os
-npm install
-npm run dev
-```
-
-Open http://localhost:5847
-
-**Configure integrations** in `.env.local`:
-
-```bash
-# Jira
-JIRA_EMAIL=you@company.com
-JIRA_API_TOKEN=your_token  # Get at https://id.atlassian.com/manage-profile/security/api-tokens
-
-# Google Calendar OAuth
-GOOGLE_CLIENT_ID=your_client_id
-GOOGLE_CLIENT_SECRET=your_client_secret
-```
-
-</details>
+The install script handles all prerequisites (Git, Node.js, workspace clone). Run the same install command above, then see [Developing PM OS](#developing-pm-os) for how to run from source.
 
 ---
 
@@ -278,13 +253,15 @@ PM OS is in active development, used in production for managing product bets in 
 
 ## Developing PM OS
 
-### Prerequisites
-
-- Node.js 20+
-- Git
-- A workspace repository (see [Architecture](#how-it-works))
-
 ### Setup
+
+The install script handles prerequisites (Git, Node.js, workspace) for you:
+
+```bash
+curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash
+```
+
+Then clone the repo and install dependencies:
 
 ```bash
 git clone git@ghe.spotify.net:pm-os/pm-os.git

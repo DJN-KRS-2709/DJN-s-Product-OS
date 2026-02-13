@@ -87,15 +87,40 @@ npm install
 echo "Dependencies installed successfully!"
 echo ""
 
+# Detect workspace directory
+WORKSPACE_DIR="$HOME/workspace"
+WORKSPACE_LINE=""
+if [[ -d "$WORKSPACE_DIR/.git" ]]; then
+  WORKSPACE_LINE="WORKSPACE_ROOT=$WORKSPACE_DIR"
+  echo "Detected workspace at $WORKSPACE_DIR"
+elif [[ -d "$WORKSPACE_DIR" ]]; then
+  WORKSPACE_LINE="WORKSPACE_ROOT=$WORKSPACE_DIR"
+  echo "Found workspace directory at $WORKSPACE_DIR (not a git repo)"
+else
+  WORKSPACE_LINE="# WORKSPACE_ROOT=$HOME/workspace"
+  echo "No workspace directory found at $WORKSPACE_DIR"
+  echo "Run the install script first, or clone your workspace repo manually."
+fi
+echo ""
+
 # Create .env.local if it doesn't exist
 if [[ ! -f .env.local ]]; then
   if [[ -f .env.local.example ]]; then
     echo "Creating .env.local from template..."
     cp .env.local.example .env.local
+    # Add workspace root if not already in the template
+    if ! grep -q "WORKSPACE_ROOT" .env.local; then
+      echo "" >> .env.local
+      echo "# Workspace directory (set by setup.sh)" >> .env.local
+      echo "$WORKSPACE_LINE" >> .env.local
+    fi
     echo ".env.local created. Please edit it with your credentials."
   else
     echo "Creating .env.local..."
-    cat > .env.local << 'EOF'
+    cat > .env.local << EOF
+# Workspace directory (set by setup.sh)
+$WORKSPACE_LINE
+
 # Google OAuth credentials
 # Get these from https://console.cloud.google.com/apis/credentials
 GOOGLE_CLIENT_ID=your-client-id-here.apps.googleusercontent.com
@@ -105,12 +130,20 @@ GOOGLE_CLIENT_SECRET=your-secret-here
 # Get token from https://id.atlassian.com/manage-profile/security/api-tokens
 JIRA_USER_EMAIL=your-email@company.com
 JIRA_API_TOKEN=your-api-token-here
-JIRA_BASE_URL=https://yourcompany.atlassian.net
+JIRA_BASE_URL=https://spotify.atlassian.net
 EOF
     echo ".env.local created. Please edit it with your credentials."
   fi
 else
-  echo ".env.local already exists."
+  # Add WORKSPACE_ROOT if .env.local exists but doesn't have it
+  if ! grep -q "WORKSPACE_ROOT" .env.local; then
+    echo "" >> .env.local
+    echo "# Workspace directory (added by setup.sh)" >> .env.local
+    echo "$WORKSPACE_LINE" >> .env.local
+    echo "Added WORKSPACE_ROOT to existing .env.local"
+  else
+    echo ".env.local already has WORKSPACE_ROOT configured."
+  fi
 fi
 echo ""
 
