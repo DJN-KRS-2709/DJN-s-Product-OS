@@ -186,7 +186,7 @@ That's it. The app installs to your Applications folder and opens automatically.
 
 ### For developers
 
-The install script handles all prerequisites (Git, Node.js, workspace clone). Run the same install command above, then see [Developing PM OS](#developing-pm-os) for how to run from source.
+See [Developing PM OS](#developing-pm-os) for how to run from source.
 
 ---
 
@@ -255,19 +255,13 @@ PM OS is in active development, used in production for managing product bets in 
 
 ### Setup
 
-The install script handles prerequisites (Git, Node.js, workspace) for you:
-
-```bash
-curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash
-```
-
-Then clone the repo and install dependencies:
-
 ```bash
 git clone git@ghe.spotify.net:pm-os/pm-os.git
 cd pm-os
-npm install
+./setup.sh
 ```
+
+The setup script handles prerequisites (Homebrew, Git, Node.js), installs npm dependencies, and creates `.env.local` with your workspace path auto-detected from `~/workspace`.
 
 ### Development
 
