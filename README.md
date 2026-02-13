@@ -191,7 +191,7 @@ That's it. The app installs to your Applications folder and opens automatically.
 <summary>For developers who want full control</summary>
 
 ```bash
-git clone https://github.com/jamals/pm-os.git
+git clone git@ghe.spotify.net:pm-os/pm-os.git
 cd pm-os
 npm install
 npm run dev
@@ -275,6 +275,100 @@ PM OS is in active development. It's being used in production at Spotify for man
 - Team collaboration features
 
 ---
+
+## Developing PM OS
+
+### Prerequisites
+
+- Node.js 20+
+- Git
+- A workspace repository (see [Architecture](#how-it-works))
+
+### Setup
+
+```bash
+git clone git@ghe.spotify.net:pm-os/pm-os.git
+cd pm-os
+npm install
+```
+
+### Development
+
+```bash
+# Start both server (port 31415) and client (port 5847)
+npm run dev
+
+# Or run them separately
+npm run server    # Express backend only
+npm run client    # Vite frontend only
+```
+
+### Testing
+
+```bash
+npm test              # Run all Playwright tests
+npm run test:headed   # Run tests with visible browser
+npm run test:ui       # Playwright UI mode
+npm run demo          # Run demo test (headed)
+```
+
+### Electron (desktop app)
+
+```bash
+npm run electron:dev    # Run Electron in dev mode
+npm run make:dmg        # Build DMG installers for arm64 and x64
+npm run release:notify  # Release DMGs to GitHub Enterprise
+```
+
+### Project structure
+
+```
+server.js              # Express backend — API endpoints, WebSocket, SSE
+src/
+├── App.jsx            # React app with routing
+├── App.css            # All styles (CSS variables for theming)
+├── components/        # One component per page/feature
+electron/
+├── main/index.js      # Electron main process
+.pm-os/                # App state (metrics products, sent messages)
+tests/                 # Playwright test specs
+```
+
+### Configuration
+
+Create `.env.local` in the project root:
+
+```bash
+# Workspace (pick one)
+WORKSPACE_REPO=git@github.com:you/workspace.git   # Git repo (auto-clone + auto-commit)
+WORKSPACE_ROOT=/path/to/workspace                  # Local path (no auto-commit)
+
+# GCP project (default: pm-os-shared)
+GCP_PROJECT=pm-os-shared
+
+# Groove
+GROOVE_ORG_ID=your-org-id
+GROOVE_PARENT_INITIATIVE=INIT-XXX
+
+# Integrations (optional — also loadable from GCP Secret Manager)
+JIRA_EMAIL=you@company.com
+JIRA_API_TOKEN=your_token
+GOOGLE_CLIENT_ID=your_client_id
+GOOGLE_CLIENT_SECRET=your_client_secret
+SLACK_CLIENT_ID=your_slack_client_id
+SLACK_CLIENT_SECRET=your_slack_client_secret
+```
+
+### Key conventions
+
+- **Backend**: All endpoints under `/api/`. User identified via `?user=` query param or `x-pm-user` header. SSE at `/api/events`, WebSocket at `/terminal`.
+- **Frontend**: Single-page components in `src/components/`. State in localStorage. Dark/light theme via `[data-theme]` attribute.
+- **Secrets**: Loaded from GCP Secret Manager with env var fallback. Keys are uppercased (e.g., `AI_GATEWAY_API_KEY`).
+- **Workspace data**: Stored in a separate git repo, not in this codebase. Content changes auto-commit with a 5-second debounce when using `WORKSPACE_REPO` mode.
+
+### Contributing
+
+Check the [open issues](https://ghe.spotify.net/pm-os/pm-os/issues) for planned enhancements. The issues labelled `enhancement` have detailed write-ups with problem framing, success signals, and kill signals.
 
 ## License
 
