@@ -220,7 +220,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
 
       <div className="sidebar-content" data-tour="domains">
         {/* Strategy Section */}
-        {structure.strategy.length > 0 && (
+        {structure.strategy && structure.strategy.length > 0 && (
           <div className="sidebar-section">
             <div className="sidebar-section-header">
               <Target size={14} />
@@ -239,13 +239,23 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           </div>
         )}
 
+        {/* Workspace error */}
+        {structure.error && (
+          <div className="sidebar-section" style={{ padding: '12px', color: 'var(--text-secondary)', fontSize: '13px', lineHeight: '1.5' }}>
+            <div style={{ fontWeight: 600, marginBottom: '6px', color: 'var(--text-warning, #e6a700)' }}>
+              {structure.error}
+            </div>
+            {structure.hint && <div>{structure.hint}</div>}
+          </div>
+        )}
+
         {/* Domains Section */}
         <div className="sidebar-section">
           <div className="sidebar-section-header">
             <FolderOpen size={14} />
             Domains
           </div>
-          {(demoMode ? DEMO_DOMAINS : structure.domains).map(domain => (
+          {(demoMode ? DEMO_DOMAINS : (structure.domains || [])).map(domain => (
             <div key={domain.name}>
               <div
                 className={`domain-item ${expandedDomains[domain.name] ? 'active' : ''}`}
