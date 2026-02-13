@@ -5,7 +5,7 @@
 <h1 align="center">PM OS</h1>
 
 <p align="center">
-  <strong>The AI-native operating system for product managers.</strong>
+  <strong>The AI-native operating system for product managers at Spotify.</strong>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@ You're a PM trying to use AI. But your workflow looks like this:
 3. Copy the output back into Jira
 4. Repeat 47 times per day
 
-Your tools are fighting you. Jira wasn't built for AI. Neither was Confluence, Notion, or whatever else you're duct-taping together.
+Your tools are fighting you. Jira wasn't built for AI. Neither was Confluence or whatever else you're duct-taping together.
 
 ## The Solution
 
@@ -172,7 +172,7 @@ PM OS encodes a complete PM operating system:
 Open Terminal (press `Cmd + Space`, type "Terminal") and paste:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jamals/pm-os/master/install.sh | bash
+curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash
 ```
 
 That's it. The app installs to your Applications folder and opens automatically.
@@ -220,7 +220,7 @@ GOOGLE_CLIENT_SECRET=your_client_secret
 The magic is in `CLAUDE.md` — a prompt file that teaches AI how *you* think about product management.
 
 Edit it to include:
-- Your company's terminology
+- Your domain's terminology and context
 - Your team's methodology
 - Your planning rhythms
 - What "done" looks like for you
@@ -242,7 +242,7 @@ The more context you give, the better AI can help.
 
 ## Built for Claude Code
 
-PM OS is designed to work with [Claude Code](https://claude.ai/code), Anthropic's AI coding assistant. But the architecture works with any AI that can read files and run commands.
+PM OS is designed to work with [Claude Code](https://claude.ai/code), Anthropic's AI coding assistant, available internally via the AI Gateway.
 
 The key insight: **AI assistants are better when they can read your actual artifacts**, not summarized context you paste into a chat window.
 
@@ -250,16 +250,16 @@ The key insight: **AI assistants are better when they can read your actual artif
 
 ## Who's This For?
 
-- PMs who already use AI and want a better workflow
+- Spotify PMs who already use AI and want a better workflow
 - Teams adopting AI-first practices
-- Anyone tired of context-switching between tools
-- Orgs using Jira/Groove who want seamless AI integration
+- Anyone tired of context-switching between Jira, Groove, Slack, and Calendar
+- PMs and TPMs managing bets across FinE or other Spotify orgs
 
 ---
 
 ## Status
 
-PM OS is in active development. It's being used in production at Spotify for managing product bets in Financial Engineering.
+PM OS is in active development, used in production for managing product bets in Financial Engineering (FinE).
 
 **What's working:**
 - Bet management with structured markdown
@@ -270,7 +270,7 @@ PM OS is in active development. It's being used in production at Spotify for man
 - Slack and Calendar integrations
 
 **What's coming:**
-- Easier self-hosting without Spotify-specific deps
+- Onboarding support for more Spotify teams
 - More AI skills
 - Team collaboration features
 
@@ -340,7 +340,7 @@ Create `.env.local` in the project root:
 
 ```bash
 # Workspace (pick one)
-WORKSPACE_REPO=git@github.com:you/workspace.git   # Git repo (auto-clone + auto-commit)
+WORKSPACE_REPO=git@ghe.spotify.net:you/workspace.git   # Git repo (auto-clone + auto-commit)
 WORKSPACE_ROOT=/path/to/workspace                  # Local path (no auto-commit)
 
 # GCP project (default: pm-os-shared)
@@ -369,10 +369,6 @@ SLACK_CLIENT_SECRET=your_slack_client_secret
 ### Contributing
 
 Check the [open issues](https://ghe.spotify.net/pm-os/pm-os/issues) for planned enhancements. The issues labelled `enhancement` have detailed write-ups with problem framing, success signals, and kill signals.
-
-## License
-
-MIT
 
 ---
 
