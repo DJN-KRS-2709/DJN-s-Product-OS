@@ -25,6 +25,8 @@ const { SecretManagerServiceClient } = require('@google-cloud/secret-manager');
 const { BigQuery } = require('@google-cloud/bigquery');
 const chokidar = require('chokidar');
 const { exec } = require('child_process');
+const { rateLimiters } = require('./middleware/rateLimit');
+const { Logger: logger, sanitizeObject } = require('./lib/logger');
 
 const app = express();
 const PORT = process.env.PORT || 31415;
@@ -584,7 +586,11 @@ async function getAuthenticatedClient(username) {
 // Electron mode detection
 const isElectron = process.env.ELECTRON_MODE === 'true';
 
-// CORS configuration - restrict to known origins
+// CORS configuration - restrict to known origins (configurable via ALLOWED_ORIGINS env var)
+const extraOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim()).filter(Boolean)
+  : [];
+
 const corsOptions = {
   origin: function (origin, callback) {
     // Allow requests with no origin (like mobile apps, curl, or Electron)
@@ -594,6 +600,7 @@ const corsOptions = {
       FRONTEND_URL,
       'http://localhost:5847',  // Local dev
       'http://localhost:3001',  // Local backend
+      ...extraOrigins,
     ];
 
     // Allow Electron file:// protocol and app:// protocol
@@ -601,8 +608,8 @@ const corsOptions = {
       return callback(null, true);
     }
 
-    // Also allow any *.spotify.net subdomain
-    if (origin.endsWith('.spotify.net')) {
+    // Allow specific Snow-hosted sites (deploy targets)
+    if (origin === 'https://snow.spotify.net') {
       return callback(null, true);
     }
 
@@ -616,6 +623,67 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 app.use(express.json());
+
+// --- Security: Username validation ---
+function sanitizeUsername(input) {
+  if (!input) return null;
+  if (typeof input !== 'string') return null;
+  // Allow alphanumeric, underscore, hyphen, dot, @ (email format), max 256 chars
+  return input.match(/^[a-zA-Z0-9._@-]{1,256}$/) ? input : null;
+}
+
+// --- Security: Authentication middleware ---
+const PM_OS_TOKEN = process.env.PM_OS_TOKEN;
+const isDev = process.env.NODE_ENV !== 'production';
+
+function authenticateUser(req, res, next) {
+  // Extract bearer token
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7);
+    if (PM_OS_TOKEN && token === PM_OS_TOKEN) {
+      req.authenticated = true;
+    }
+  }
+
+  // Extract and validate username from header or query param
+  const rawUser = req.query.user || req.headers['x-pm-user'];
+  req.user = sanitizeUsername(rawUser) || null;
+
+  // In development / Electron mode, allow unauthenticated access
+  if (isDev || isElectron) {
+    req.authenticated = true;
+  }
+
+  next();
+}
+
+// Require authentication for sensitive endpoints
+function requireAuth(req, res, next) {
+  if (!req.authenticated) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  next();
+}
+
+// Apply authentication middleware to all API routes
+app.use('/api', authenticateUser);
+
+// --- Security: Error sanitization ---
+function sanitizeError(error) {
+  const message = error.message || 'Internal server error';
+  // In production, strip internal details
+  if (!isDev) {
+    // Remove file system paths
+    const cleaned = message
+      .replace(/\/[^\s:]+\.(js|ts|json|mjs)/g, '[path]')
+      .replace(/at\s+.+\(.+\)/g, '')
+      .replace(/Error:\s*/g, '');
+    // Truncate long error messages
+    return cleaned.length > 200 ? cleaned.slice(0, 200) + '...' : cleaned;
+  }
+  return message;
+}
 
 // Users excluded from analytics tracking
 const ANALYTICS_EXCLUDED_USERS = ['anonymous', 'demo-user', 'testuser'];
@@ -765,10 +833,10 @@ setInterval(gitPullWorkspace, GIT_SYNC_INTERVAL);
 console.log(`Git sync enabled: pulling workspace changes every ${GIT_SYNC_INTERVAL / 1000}s`);
 
 // Manual git pull endpoint
-app.post('/api/git/pull', async (req, res) => {
+app.post('/api/git/pull', requireAuth, async (req, res) => {
   exec('git pull --ff-only', { cwd: WORKSPACE_ROOT }, (error, stdout, stderr) => {
     if (error) {
-      return res.status(500).json({ error: error.message, stderr });
+      return res.status(500).json({ error: sanitizeError(error) });
     }
     res.json({ success: true, output: stdout.trim() });
   });
@@ -806,7 +874,7 @@ app.get('/api/health', (req, res) => {
 
 // Integrations health/diagnostics endpoint
 app.get('/api/health/integrations', async (req, res) => {
-  const username = req.query.user;
+  const username = req.user;
   const integrations = {};
 
   // 1. Secret Manager status
@@ -966,7 +1034,7 @@ app.get('/api/health/integrations', async (req, res) => {
 
 // Integrations status - single endpoint returning real status of all connections (parallel)
 app.get('/api/integrations/status', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
 
   const TIMEOUT = 5000;
 
@@ -1093,7 +1161,7 @@ app.get('/api/config', (req, res) => {
   res.json(result);
 });
 
-app.post('/api/config', express.json(), async (req, res) => {
+app.post('/api/config', requireAuth, express.json(), async (req, res) => {
   try {
     const updates = req.body;
     if (!updates || typeof updates !== 'object') {
@@ -1336,14 +1404,14 @@ app.get('/api/file', async (req, res) => {
 });
 
 // Save file content
-app.post('/api/file', async (req, res) => {
+app.post('/api/file', requireAuth, rateLimiters.fileOps, async (req, res) => {
   try {
     const filePath = safePath(WORKSPACE_ROOT, req.body.path);
     await fs.writeFile(filePath, req.body.content, 'utf-8');
     scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
-    res.status(error.status || 500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: sanitizeError(error) });
   }
 });
 
@@ -1358,14 +1426,14 @@ app.get('/api/tasks', async (req, res) => {
 });
 
 // Save tasks
-app.post('/api/tasks', async (req, res) => {
+app.post('/api/tasks', requireAuth, rateLimiters.fileOps, async (req, res) => {
   try {
     const tasksPath = path.join(WORKSPACE_ROOT, 'tasks.md');
     await fs.writeFile(tasksPath, req.body.content, 'utf-8');
     scheduleCommitAndPush();
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: sanitizeError(error) });
   }
 });
 
@@ -2573,7 +2641,7 @@ app.delete('/api/excalidraw/delete', async (req, res) => {
 });
 
 // Text-to-diagram: Generate Mermaid syntax from natural language
-app.post('/api/excalidraw/text-to-diagram', async (req, res) => {
+app.post('/api/excalidraw/text-to-diagram', rateLimiters.aiGeneration, async (req, res) => {
   try {
     if (!openaiApiKey) {
       return res.status(503).json({
@@ -2654,7 +2722,7 @@ Think: What are the 3-5 most important things to understand? Make those clear.`;
 });
 
 // Bet-to-diagram: Generate Mermaid syntax from bet documentation
-app.post('/api/excalidraw/bet-to-diagram', async (req, res) => {
+app.post('/api/excalidraw/bet-to-diagram', rateLimiters.aiGeneration, async (req, res) => {
   try {
     if (!openaiApiKey) {
       return res.status(503).json({
@@ -2828,7 +2896,7 @@ Use TB direction. Keep it short and clear.`
 }
 
 /// Wireframe to Code: Generate HTML + CSS from canvas image
-app.post('/api/excalidraw/wireframe-to-code', async (req, res) => {
+app.post('/api/excalidraw/wireframe-to-code', rateLimiters.aiGeneration, async (req, res) => {
   try {
     if (!openaiApiKey) {
       return res.status(503).json({
@@ -3283,7 +3351,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
 });
 
 app.get('/api/auth/google/status', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.json({ authenticated: false });
   }
@@ -3291,8 +3359,8 @@ app.get('/api/auth/google/status', async (req, res) => {
   res.json({ authenticated: !!client });
 });
 
-app.post('/api/auth/google/logout', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+app.post('/api/auth/google/logout', requireAuth, async (req, res) => {
+  const username = req.user || sanitizeUsername(req.body.user);
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -3306,7 +3374,7 @@ const CALENDAR_CACHE_TTL = 60000; // 60 seconds
 
 // Calendar API
 app.get('/api/calendar/today', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -3381,7 +3449,7 @@ app.get('/api/calendar/today', async (req, res) => {
 
 // Calendar week API
 app.get('/api/calendar/week', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -3438,7 +3506,7 @@ app.get('/api/calendar/week', async (req, res) => {
 
 // Calendar freebusy API - query availability for multiple attendees
 app.post('/api/calendar/freebusy', express.json(), async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -3491,7 +3559,7 @@ app.post('/api/calendar/freebusy', express.json(), async (req, res) => {
 
 // Calendar events in time range with meeting type classification
 app.post('/api/calendar/events-in-range', express.json(), async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -3576,8 +3644,8 @@ app.post('/api/calendar/events-in-range', express.json(), async (req, res) => {
 });
 
 // Create calendar event
-app.post('/api/calendar/events', express.json(), async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+app.post('/api/calendar/events', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -3643,7 +3711,7 @@ app.post('/api/calendar/events', express.json(), async (req, res) => {
 
 // Find available slots for multiple attendees
 app.post('/api/calendar/find-slots', express.json(), async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -4181,7 +4249,7 @@ async function generateSlackUpdateText(betName, domain, statusContent, problemCo
 
 // Jira token management endpoints
 app.get('/api/jira/status', async (req, res) => {
-  const username = req.query.user;
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -4253,8 +4321,8 @@ app.post('/api/jira/token', express.json(), async (req, res) => {
   }
 });
 
-app.post('/api/jira/logout', async (req, res) => {
-  const username = req.query.user;
+app.post('/api/jira/logout', requireAuth, async (req, res) => {
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -4988,7 +5056,7 @@ app.get('/api/auth/slack/callback', async (req, res) => {
 
 app.get('/api/auth/slack/status', async (req, res) => {
   try {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
 
     // Force retry loading secrets if any are missing
     if (!slackUserToken || !slackClientId || !slackClientSecret) {
@@ -5068,8 +5136,8 @@ app.post('/api/auth/slack/mode', async (req, res) => {
   res.json({ success: true, mode });
 });
 
-app.post('/api/auth/slack/logout', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+app.post('/api/auth/slack/logout', requireAuth, async (req, res) => {
+  const username = req.user || sanitizeUsername(req.body.user);
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -5080,7 +5148,7 @@ app.post('/api/auth/slack/logout', async (req, res) => {
 
 // Slack API routes
 app.get('/api/slack/channels', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -5140,8 +5208,8 @@ app.get('/api/slack/channels', async (req, res) => {
   }
 });
 
-app.post('/api/slack/send', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+app.post('/api/slack/send', requireAuth, rateLimiters.externalApi, async (req, res) => {
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -5244,16 +5312,16 @@ Write only the message text, no preamble or explanation.`
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`AI Gateway error: ${response.status} - ${errorText}`);
+      logger.error('AI Gateway request failed', { status: response.status, endpoint: '/api/slack/draft' });
+      throw new Error('AI generation failed');
     }
 
     const data = await response.json();
     const draft = data.choices[0].message.content;
     res.json({ draft });
   } catch (e) {
-    console.error('AI Gateway error:', e);
-    res.status(500).json({ error: e.message });
+    logger.error('AI Gateway error', { error: e.message, endpoint: '/api/slack/draft' });
+    res.status(500).json({ error: sanitizeError(e) });
   }
 });
 
@@ -5479,7 +5547,7 @@ Write only the refined update text, nothing else.`;
 
 // Get DMs and mentions from Slack
 app.get('/api/slack/inbox', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -5685,8 +5753,8 @@ Write only the reply text, no preamble or explanation.`;
 });
 
 // Reply to a message or thread
-app.post('/api/slack/reply', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+app.post('/api/slack/reply', requireAuth, rateLimiters.externalApi, async (req, res) => {
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -5753,7 +5821,7 @@ async function getCachedUserInfo(client, userId) {
 
 // Get unread count for polling notifications (optimized with caching and parallelization)
 app.get('/api/slack/unread', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -5897,7 +5965,7 @@ app.get('/api/slack/unread', async (req, res) => {
 
 // Mark messages as seen (update last seen timestamp)
 app.post('/api/slack/mark-seen', async (req, res) => {
-  const username = req.query.user || req.headers['x-pm-user'];
+  const username = req.user;
   if (!username) {
     return res.status(400).json({ error: 'Username required' });
   }
@@ -7294,6 +7362,16 @@ server.on('upgrade', (request, socket, head) => {
   const url = new URL(request.url, `http://localhost:${PORT}`);
 
   if (url.pathname === '/terminal') {
+    // Authenticate WebSocket connections in non-dev mode
+    if (!isDev && !isElectron) {
+      const authHeader = request.headers.authorization;
+      const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+      if (!PM_OS_TOKEN || token !== PM_OS_TOKEN) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, request);
     });
@@ -7308,6 +7386,7 @@ let terminalSessionId = 0;
 // Handle terminal WebSocket connections
 wss.on('connection', async (ws) => {
   const sessionId = ++terminalSessionId;
+  logger.info('Terminal session opened', { sessionId });
   const workingDir = WORKSPACE_ROOT;
 
   // Determine shell - prefer zsh on macOS, fall back to bash
@@ -7444,13 +7523,13 @@ wss.on('connection', async (ws) => {
 
   // Clean up on WebSocket close
   ws.on('close', () => {
-    console.log(`[Session ${sessionId}] WebSocket closed, killing PTY`);
+    logger.info('Terminal session closed', { sessionId });
     ptyProcess.kill();
   });
 
   // Handle WebSocket errors
   ws.on('error', (err) => {
-    console.error(`[Session ${sessionId}] WebSocket error:`, err);
+    logger.error('Terminal WebSocket error', { sessionId, error: err.message });
     ptyProcess.kill();
   });
 });
