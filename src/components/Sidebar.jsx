@@ -220,7 +220,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
 
       <div className="sidebar-content" data-tour="domains">
         {/* Strategy Section */}
-        {structure.strategy.length > 0 && (
+        {structure.strategy && structure.strategy.length > 0 && (
           <div className="sidebar-section">
             <div className="sidebar-section-header">
               <Target size={14} />
@@ -239,13 +239,35 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           </div>
         )}
 
+        {/* Workspace setup instructions */}
+        {structure.error && (
+          <div className="sidebar-section" style={{ padding: '16px 12px', color: 'var(--text-secondary)', fontSize: '13px', lineHeight: '1.6' }}>
+            <div style={{ fontWeight: 600, marginBottom: '8px', color: 'var(--text-warning, #e6a700)', fontSize: '14px' }}>
+              Workspace not configured
+            </div>
+            <p style={{ margin: '0 0 10px' }}>
+              PM OS needs a workspace directory to store your domains, bets, and tasks.
+            </p>
+            <div style={{ background: 'var(--bg-secondary, #f5f5f5)', borderRadius: '6px', padding: '10px', fontSize: '12px', fontFamily: 'monospace', marginBottom: '10px' }}>
+              <div style={{ color: 'var(--text-tertiary, #888)', marginBottom: '4px' }}># Add to .env.local:</div>
+              <div>WORKSPACE_ROOT=/path/to/workspace</div>
+            </div>
+            <p style={{ margin: '0 0 6px' }}>
+              Then restart the dev server.
+            </p>
+            <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-tertiary, #888)' }}>
+              See <code style={{ fontSize: '11px' }}>.env.local.example</code> for all options.
+            </p>
+          </div>
+        )}
+
         {/* Domains Section */}
         <div className="sidebar-section">
           <div className="sidebar-section-header">
             <FolderOpen size={14} />
             Domains
           </div>
-          {(demoMode ? DEMO_DOMAINS : structure.domains).map(domain => (
+          {(demoMode ? DEMO_DOMAINS : (structure.domains || [])).map(domain => (
             <div key={domain.name}>
               <div
                 className={`domain-item ${expandedDomains[domain.name] ? 'active' : ''}`}

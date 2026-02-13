@@ -155,6 +155,11 @@ function App() {
     try {
       const res = await fetch('/api/structure')
       const data = await res.json()
+      if (!res.ok) {
+        console.error('Structure API error:', data.error || res.statusText)
+        setStructure({ domains: [], strategy: [], error: data.error, hint: data.hint })
+        return
+      }
       setStructure(data)
     } catch (error) {
       console.error('Failed to fetch structure:', error)
