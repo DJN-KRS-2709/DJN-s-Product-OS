@@ -249,44 +249,46 @@ registerIntegrationRoutes(app);
 // File watcher for live updates
 // ============================================
 
-const watchPaths = [
-  path.join(WORKSPACE_ROOT, 'domains'),
-  path.join(WORKSPACE_ROOT, '00_strategy'),
-  path.join(WORKSPACE_ROOT, 'tasks.md')
-].filter(p => {
-  try { require('fs').accessSync(p); return true; } catch { return false; }
-});
+if (WORKSPACE_ROOT) {
+  const watchPaths = [
+    path.join(WORKSPACE_ROOT, 'domains'),
+    path.join(WORKSPACE_ROOT, '00_strategy'),
+    path.join(WORKSPACE_ROOT, 'tasks.md')
+  ].filter(p => {
+    try { require('fs').accessSync(p); return true; } catch { return false; }
+  });
 
-const watcher = chokidar.watch(watchPaths.length > 0 ? watchPaths : WORKSPACE_ROOT, {
-  ignored: [
-    /(^|[\/\\])\../, // ignore dotfiles
-    /node_modules/,
-    /\.git/
-  ],
-  persistent: true,
-  ignoreInitial: true,
-  awaitWriteFinish: {
-    stabilityThreshold: 300,
-    pollInterval: 100
-  }
-});
+  const watcher = chokidar.watch(watchPaths.length > 0 ? watchPaths : WORKSPACE_ROOT, {
+    ignored: [
+      /(^|[\/\\])\../, // ignore dotfiles
+      /node_modules/,
+      /\.git/
+    ],
+    persistent: true,
+    ignoreInitial: true,
+    awaitWriteFinish: {
+      stabilityThreshold: 300,
+      pollInterval: 100
+    }
+  });
 
-let fileChangeTimeout = null;
-watcher.on('all', (event, filePath) => {
-  // Invalidate structure cache on file changes
-  invalidateStructureCache();
+  let fileChangeTimeout = null;
+  watcher.on('all', (event, filePath) => {
+    // Invalidate structure cache on file changes
+    invalidateStructureCache();
 
-  // Debounce rapid changes
-  if (fileChangeTimeout) clearTimeout(fileChangeTimeout);
-  fileChangeTimeout = setTimeout(() => {
-    console.log(`File ${event}: ${filePath}`);
-    broadcast('fileChange', { event, path: filePath, timestamp: Date.now() });
-  }, 500);
-});
+    // Debounce rapid changes
+    if (fileChangeTimeout) clearTimeout(fileChangeTimeout);
+    fileChangeTimeout = setTimeout(() => {
+      console.log(`File ${event}: ${filePath}`);
+      broadcast('fileChange', { event, path: filePath, timestamp: Date.now() });
+    }, 500);
+  });
 
-watcher.on('ready', () => {
-  console.log(`Watching for file changes in: ${watchPaths.length > 0 ? watchPaths.join(', ') : WORKSPACE_ROOT}`);
-});
+  watcher.on('ready', () => {
+    console.log(`Watching for file changes in: ${watchPaths.length > 0 ? watchPaths.join(', ') : WORKSPACE_ROOT}`);
+  });
+}
 
 // ============================================
 // HTTP server, terminal WebSocket, static files
