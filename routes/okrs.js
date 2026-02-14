@@ -7,6 +7,8 @@ const {
   WORKSPACE_ROOT, PM_OS_DIR,
   scheduleCommitAndPush
 } = require('../lib/shared');
+const { requireAuth, sanitizeError } = require('../middleware/security');
+const { rateLimiters } = require('../middleware/rateLimit');
 
 module.exports = function(app) {
 
@@ -74,12 +76,12 @@ module.exports = function(app) {
       res.json({ okrs });
     } catch (err) {
       console.error('Error fetching OKRs:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
   // Create new OKR
-  app.post('/api/okrs', async (req, res) => {
+  app.post('/api/okrs', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { title, description, period, owner, ownerEmail, domain, status } = req.body;
 
@@ -111,7 +113,7 @@ module.exports = function(app) {
       res.status(201).json(newOKR);
     } catch (err) {
       console.error('Error creating OKR:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
@@ -128,12 +130,12 @@ module.exports = function(app) {
       res.json(okr);
     } catch (err) {
       console.error('Error fetching OKR:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
   // Update OKR
-  app.put('/api/okrs/:okrId', async (req, res) => {
+  app.put('/api/okrs/:okrId', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const okrs = await loadOKRs();
       const index = okrs.findIndex(o => o.id === req.params.okrId);
@@ -148,12 +150,12 @@ module.exports = function(app) {
       res.json(okrs[index]);
     } catch (err) {
       console.error('Error updating OKR:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
   // Delete OKR
-  app.delete('/api/okrs/:okrId', async (req, res) => {
+  app.delete('/api/okrs/:okrId', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const okrs = await loadOKRs();
       const filtered = okrs.filter(o => o.id !== req.params.okrId);
@@ -166,12 +168,12 @@ module.exports = function(app) {
       res.json({ success: true });
     } catch (err) {
       console.error('Error deleting OKR:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
   // Add or update key result
-  app.patch('/api/okrs/:okrId/keyResults', async (req, res) => {
+  app.patch('/api/okrs/:okrId/keyResults', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { keyResult } = req.body;
 
@@ -184,7 +186,7 @@ module.exports = function(app) {
         return res.status(400).json({ error: 'Key result title is required' });
       }
 
-      const user = req.headers['x-pm-user'] || 'unknown';
+      const user = req.user || 'unknown';
       const okrs = await loadOKRs();
       const okr = okrs.find(o => o.id === req.params.okrId);
 
@@ -258,12 +260,12 @@ module.exports = function(app) {
       res.json({ okr });
     } catch (err) {
       console.error('Error updating key result:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
   // Delete key result
-  app.delete('/api/okrs/:okrId/keyResults/:krId', async (req, res) => {
+  app.delete('/api/okrs/:okrId/keyResults/:krId', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { okrId, krId } = req.params;
 
@@ -295,7 +297,7 @@ module.exports = function(app) {
       res.json({ okr });
     } catch (err) {
       console.error('Error deleting key result:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
@@ -339,12 +341,12 @@ module.exports = function(app) {
       res.json({ bets: betsConfig });
     } catch (err) {
       console.error('Error fetching bets config:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
   // PATCH /api/bets/:betName/config - Update bet configuration (proxy metrics)
-  app.patch('/api/bets/:betName/config', async (req, res) => {
+  app.patch('/api/bets/:betName/config', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { betName } = req.params;
       const { proxyMetrics } = req.body;
@@ -376,7 +378,7 @@ module.exports = function(app) {
       });
     } catch (err) {
       console.error('Error updating bet config:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 
@@ -428,7 +430,7 @@ module.exports = function(app) {
       res.json(result);
     } catch (err) {
       console.error('Error fetching bet metrics:', err.message);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: sanitizeError(err) });
     }
   });
 

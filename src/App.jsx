@@ -21,7 +21,7 @@ const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
 const VoiceOverlay = lazy(() => import('./components/VoiceOverlay'))
-
+const ActionQueue = lazy(() => import('./components/ActionQueue'))
 
 // Loading fallback component
 function PageLoader() {
@@ -63,6 +63,7 @@ function App() {
   const [showTour, setShowTour] = useState(() => {
     return !safeLocalStorage.getItem(TOUR_COMPLETED_KEY)
   })
+  const [actionCount, setActionCount] = useState(0)
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -96,6 +97,12 @@ function App() {
   useEffect(() => {
     fetchStructure()
 
+    // Fetch initial action count
+    fetch('/api/actions/count')
+      .then(r => r.ok ? r.json() : { count: 0 })
+      .then(d => setActionCount(d.count))
+      .catch(() => {})
+
     // Set up SSE for live updates with reconnection
     let eventSource = null
     let reconnectTimeout = null
@@ -112,6 +119,32 @@ function App() {
       eventSource.addEventListener('refresh', () => {
         fetchStructure()
         setRefreshKey(k => k + 1)
+      })
+
+      // Action queue SSE events
+      eventSource.addEventListener('action:created', () => {
+        setActionCount(c => c + 1)
+      })
+      eventSource.addEventListener('action:batch-created', (e) => {
+        try {
+          const actions = JSON.parse(e.data)
+          setActionCount(c => c + actions.length)
+        } catch {}
+      })
+      eventSource.addEventListener('action:updated', (e) => {
+        try {
+          const action = JSON.parse(e.data)
+          // Decrement if action left pending status
+          if (action.status !== 'pending') {
+            setActionCount(c => Math.max(0, c - 1))
+          }
+        } catch {}
+      })
+      eventSource.addEventListener('action:expired', (e) => {
+        try {
+          const actions = JSON.parse(e.data)
+          setActionCount(c => Math.max(0, c - actions.length))
+        } catch {}
       })
 
       eventSource.onopen = () => {
@@ -209,18 +242,21 @@ function App() {
         onToggleVoiceOverlay={toggleVoiceOverlay}
         currentUser={currentUser}
         demoMode={showTour}
+        actionCount={actionCount}
       />
       <main className="main-content">
         <ErrorBoundary>
           <Suspense fallback={<PageLoader />}>
             <Routes>
-              <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
+              <Route path="/" element={<Dashboard structure={structure} onNavigate={navigate} refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} actionCount={actionCount} />} />
               <Route path="/tasks" element={<TaskBoard refreshKey={refreshKey} currentUser={currentUser} demoMode={showTour} />} />
               <Route path="/metrics" element={<MetricsPage refreshKey={refreshKey} demoMode={showTour} />} />
               <Route path="/okrs" element={<OKRsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
               <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
+              <Route path="/actions" element={<ActionQueue currentUser={currentUser} />} />
               <Route path="/updates" element={<UpdatesPage currentUser={currentUser} demoMode={showTour} />} />
-              <Route path="/settings" element={<SettingsPage currentUser={currentUser} />} />
+              <Route path="/settings" element={<SettingsPage currentUser={currentUser} refreshKey={refreshKey} demoMode={showTour} />} />
+              <Route path="/settings/:tab" element={<SettingsPage currentUser={currentUser} refreshKey={refreshKey} demoMode={showTour} />} />
               <Route path="/draw" element={<ExcalidrawPage />} />
               <Route path="/diagrams" element={<ExcalidrawPage />} />
               <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />

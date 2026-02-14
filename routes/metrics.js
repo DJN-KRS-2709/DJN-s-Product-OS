@@ -5,6 +5,8 @@ const { BigQuery } = require('@google-cloud/bigquery');
 const {
   getConfig, ensurePmOsDir, METRICS_PRODUCTS_FILE, GCP_PROJECT
 } = require('../lib/shared');
+const { requireAuth, sanitizeError } = require('../middleware/security');
+const { rateLimiters } = require('../middleware/rateLimit');
 
 // dbt project configuration: use DBT_PROJECT_ROOT to override, otherwise clone from Git
 const DBT_PROJECT_ROOT = process.env.DBT_PROJECT_ROOT || path.join(__dirname, '..', 'dbt-project-data');
@@ -343,7 +345,7 @@ function registerRoutes(app) {
     }
   });
 
-  app.post('/api/metrics/products', async (req, res) => {
+  app.post('/api/metrics/products', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       await ensurePmOsDir();
       await fs.writeFile(METRICS_PRODUCTS_FILE, JSON.stringify(req.body, null, 2), 'utf-8');
@@ -419,7 +421,7 @@ function registerRoutes(app) {
       res.json({ exports: allExports, count: allExports.length });
     } catch (error) {
       console.error('Netsuite exports error:', error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -427,7 +429,7 @@ function registerRoutes(app) {
   // BigQuery Query Execution API
   // ============================================
 
-  app.post('/api/metrics/bigquery', async (req, res) => {
+  app.post('/api/metrics/bigquery', requireAuth, rateLimiters.externalApi, async (req, res) => {
     try {
       const { query, project } = req.body;
 
@@ -475,7 +477,7 @@ function registerRoutes(app) {
       });
     } catch (error) {
       console.error('BigQuery error:', error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -509,12 +511,12 @@ function registerRoutes(app) {
       });
     } catch (error) {
       console.error('dbt catalog error:', error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
   // POST /api/metrics/dbt/query - Generate SQL without executing
-  app.post('/api/metrics/dbt/query', async (req, res) => {
+  app.post('/api/metrics/dbt/query', requireAuth, rateLimiters.externalApi, async (req, res) => {
     try {
       const { metricName, dimensions, timeGrain, dateRange, filters } = req.body;
 
@@ -559,12 +561,12 @@ function registerRoutes(app) {
       });
     } catch (error) {
       console.error('dbt query generation error:', error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
   // POST /api/metrics/dbt/execute - Generate and execute SQL
-  app.post('/api/metrics/dbt/execute', async (req, res) => {
+  app.post('/api/metrics/dbt/execute', requireAuth, rateLimiters.externalApi, async (req, res) => {
     try {
       const { metricName, dimensions, timeGrain, dateRange, filters } = req.body;
 
@@ -633,7 +635,7 @@ function registerRoutes(app) {
       });
     } catch (error) {
       console.error('dbt execute error:', error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -707,7 +709,7 @@ function registerRoutes(app) {
       });
     } catch (error) {
       console.error('dbt latest error:', error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 }

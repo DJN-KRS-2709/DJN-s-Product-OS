@@ -12,6 +12,8 @@ const {
   scheduleCommitAndPush, GCP_PROJECT
 } = require('../lib/shared');
 const secrets = require('../lib/secrets');
+const { requireAuth, sanitizeError } = require('../middleware/security');
+const { rateLimiters } = require('../middleware/rateLimit');
 
 // Structure cache (local to this module)
 let structureCache = null;
@@ -176,10 +178,10 @@ module.exports = function(app, { broadcast, getServerState }) {
   console.log(`Git sync enabled: pulling workspace changes every ${GIT_SYNC_INTERVAL / 1000}s`);
 
   // --- Manual git pull endpoint ---
-  app.post('/api/git/pull', async (req, res) => {
+  app.post('/api/git/pull', requireAuth, rateLimiters.fileOps, async (req, res) => {
     exec('git pull --ff-only', { cwd: WORKSPACE_ROOT }, (error, stdout, stderr) => {
       if (error) {
-        return res.status(500).json({ error: error.message, stderr });
+        return res.status(500).json({ error: sanitizeError(error) });
       }
       res.json({ success: true, output: stdout.trim() });
     });
@@ -189,7 +191,7 @@ module.exports = function(app, { broadcast, getServerState }) {
   app.get('/api/git/status', async (req, res) => {
     exec('git status --porcelain', { cwd: WORKSPACE_ROOT }, (error, stdout, stderr) => {
       if (error) {
-        return res.status(500).json({ error: error.message });
+        return res.status(500).json({ error: sanitizeError(error) });
       }
       const hasChanges = stdout.trim().length > 0;
       res.json({
@@ -201,12 +203,12 @@ module.exports = function(app, { broadcast, getServerState }) {
   });
 
   // --- Refresh endpoint - triggers UI refresh ---
-  app.post('/api/refresh', async (req, res) => {
+  app.post('/api/refresh', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       broadcast('refresh', { timestamp: Date.now() });
       res.json({ success: true, message: 'Refresh triggered' });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -217,7 +219,7 @@ module.exports = function(app, { broadcast, getServerState }) {
 
   // --- Integrations health/diagnostics endpoint ---
   app.get('/api/health/integrations', async (req, res) => {
-    const username = req.query.user;
+    const username = req.user;
     const integrations = {};
 
     const {
@@ -384,7 +386,7 @@ module.exports = function(app, { broadcast, getServerState }) {
 
   // --- Integrations status - single endpoint returning real status of all connections (parallel) ---
   app.get('/api/integrations/status', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
 
     const {
       slackUserToken, slackAuthMode,
@@ -522,7 +524,7 @@ module.exports = function(app, { broadcast, getServerState }) {
     res.json(result);
   });
 
-  app.post('/api/config', require('express').json(), async (req, res) => {
+  app.post('/api/config', requireAuth, rateLimiters.fileOps, require('express').json(), async (req, res) => {
     try {
       const updates = req.body;
       if (!updates || typeof updates !== 'object') {
@@ -618,7 +620,7 @@ module.exports = function(app, { broadcast, getServerState }) {
         releaseNotes
       });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -640,7 +642,7 @@ module.exports = function(app, { broadcast, getServerState }) {
 
       res.json(structure);
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -655,14 +657,14 @@ module.exports = function(app, { broadcast, getServerState }) {
   });
 
   // --- Save file content ---
-  app.post('/api/file', async (req, res) => {
+  app.post('/api/file', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const filePath = safePath(WORKSPACE_ROOT, req.body.path);
       await fs.writeFile(filePath, req.body.content, 'utf-8');
       scheduleCommitAndPush();
       res.json({ success: true });
     } catch (error) {
-      res.status(error.status || 500).json({ error: error.message });
+      res.status(error.status || 500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -677,14 +679,14 @@ module.exports = function(app, { broadcast, getServerState }) {
   });
 
   // --- Save tasks ---
-  app.post('/api/tasks', async (req, res) => {
+  app.post('/api/tasks', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const tasksPath = path.join(WORKSPACE_ROOT, 'tasks.md');
       await fs.writeFile(tasksPath, req.body.content, 'utf-8');
       scheduleCommitAndPush();
       res.json({ success: true });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -770,12 +772,16 @@ module.exports = function(app, { broadcast, getServerState }) {
 
                 if (file === 'status.md') {
                   const parsed = matter(content);
-                  if (parsed.data.priority !== undefined) bet.priority = parsed.data.priority;
-                  if (parsed.data.owner !== undefined) bet.owner = parsed.data.owner;
-                  if (parsed.data.goal !== undefined) {
-                    bet.goalId = parsed.data.goal;
+                  // Extract from YAML frontmatter first, fall back to bold markdown patterns
+                  const priorityVal = parsed.data.priority ?? content.match(/\*\*Priority:\*\*\s*(\d+)/)?.[1];
+                  const ownerVal = parsed.data.owner ?? content.match(/\*\*Owner:\*\*\s*(\S+)/)?.[1];
+                  const goalVal = parsed.data.goal ?? content.match(/\*\*Goal:\*\*\s*(\S+)/)?.[1];
+                  if (priorityVal !== undefined && priorityVal !== null) bet.priority = Number(priorityVal);
+                  if (ownerVal) bet.owner = ownerVal;
+                  if (goalVal) {
+                    bet.goalId = goalVal;
                     const goals = domainGoals[domain] || [];
-                    const goal = goals.find(g => g.id === parsed.data.goal);
+                    const goal = goals.find(g => g.id === goalVal);
                     if (goal) bet.goalTitle = goal.title;
                   }
                 }
@@ -797,12 +803,12 @@ module.exports = function(app, { broadcast, getServerState }) {
 
       res.json(allBets);
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
   // --- Update bet priorities ---
-  app.post('/api/bets/priorities', async (req, res) => {
+  app.post('/api/bets/priorities', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { priorities } = req.body; // Array of { path, priority }
 
@@ -823,7 +829,7 @@ module.exports = function(app, { broadcast, getServerState }) {
       scheduleCommitAndPush();
       res.json({ success: true });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -909,7 +915,7 @@ module.exports = function(app, { broadcast, getServerState }) {
         try {
           // Query Jira for recently resolved epics in FTI project
           // Try to use default service account if no user token available
-          const user = req.query.user;
+          const user = req.user;
           let jiraData = user ? await secrets.loadJiraToken(user) : null;
 
           // If no user token, we might still have service auth available
@@ -969,12 +975,12 @@ module.exports = function(app, { broadcast, getServerState }) {
       res.json(wins.slice(0, 5));
     } catch (error) {
       console.error('Recent wins error:', error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
   // --- Update bet goal link ---
-  app.post('/api/bets/goal', async (req, res) => {
+  app.post('/api/bets/goal', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { domain, bet, goalId } = req.body; // goalId: null to unlink
       const statusPath = path.join(WORKSPACE_ROOT, 'domains', domain, bet, 'status.md');
@@ -1000,7 +1006,7 @@ module.exports = function(app, { broadcast, getServerState }) {
       scheduleCommitAndPush();
       res.json({ success: true });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -1040,7 +1046,7 @@ module.exports = function(app, { broadcast, getServerState }) {
 
       res.json(contradictions);
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -1094,12 +1100,12 @@ module.exports = function(app, { broadcast, getServerState }) {
         res.json({ goals: [], content: '', raw: '' });
       }
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
   // --- Save goals for a domain ---
-  app.post('/api/domains/:domain/goals', async (req, res) => {
+  app.post('/api/domains/:domain/goals', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { domain } = req.params;
       const { goals, content } = req.body;
@@ -1113,7 +1119,7 @@ module.exports = function(app, { broadcast, getServerState }) {
       scheduleCommitAndPush();
       res.json({ success: true });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 

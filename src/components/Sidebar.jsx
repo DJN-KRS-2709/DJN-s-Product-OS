@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, Mic, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target } from 'lucide-react'
+import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, Mic, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target, Inbox } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
 
@@ -27,7 +27,7 @@ const DEMO_DOMAINS = [
   }
 ]
 
-function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, voiceOverlayOpen, onToggleVoiceOverlay, currentUser, demoMode }) {
+function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, voiceOverlayOpen, onToggleVoiceOverlay, currentUser, demoMode, actionCount = 0 }) {
   const [expandedDomains, setExpandedDomains] = useState({})
   const [slackUnread, setSlackUnread] = useState(0)
 
@@ -181,6 +181,16 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           Updates
           {slackUnread > 0 && (
             <span className="nav-badge">{slackUnread > 9 ? '9+' : slackUnread}</span>
+          )}
+        </div>
+        <div
+          className={`nav-item ${currentView === 'actions' ? 'active' : ''}`}
+          onClick={() => handleNavigate('/actions')}
+        >
+          <Inbox />
+          Inbox
+          {actionCount > 0 && (
+            <span className="nav-badge">{actionCount > 9 ? '9+' : actionCount}</span>
           )}
         </div>
         <div
