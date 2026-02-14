@@ -1,13 +1,14 @@
 import { useState, useEffect, lazy, Suspense } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { Settings, Link2, Palette, BarChart3, Check, Loader2, RefreshCw, ExternalLink, Sun, Moon, Bell, BellOff, Eye, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, CircleDot, Wrench, Save, Info, Gift } from 'lucide-react'
+import { Settings, Link2, Palette, BarChart3, Check, Loader2, RefreshCw, ExternalLink, Sun, Moon, Bell, BellOff, Eye, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, CircleDot, Wrench, Save, Info, Gift, ScrollText } from 'lucide-react'
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import ChroniclePage from './ChroniclePage'
 
 const WrappedPage = lazy(() => import('./WrappedPage'))
 
-const VALID_TABS = ['integrations', 'preferences', 'configuration', 'analytics', 'wrapped']
+const VALID_TABS = ['integrations', 'preferences', 'configuration', 'analytics', 'chronicle', 'wrapped']
 
-function SettingsPage({ currentUser }) {
+function SettingsPage({ currentUser, refreshKey, demoMode }) {
   const { tab } = useParams()
   const navigate = useNavigate()
   const activeTab = VALID_TABS.includes(tab) ? tab : 'integrations'
@@ -55,6 +56,13 @@ function SettingsPage({ currentUser }) {
           Analytics
         </button>
         <button
+          className={`settings-tab ${activeTab === 'chronicle' ? 'active' : ''}`}
+          onClick={() => setActiveTab('chronicle')}
+        >
+          <ScrollText size={16} />
+          Chronicle
+        </button>
+        <button
           className={`settings-tab ${activeTab === 'wrapped' ? 'active' : ''}`}
           onClick={() => setActiveTab('wrapped')}
         >
@@ -68,6 +76,7 @@ function SettingsPage({ currentUser }) {
         {activeTab === 'preferences' && <PreferencesTab />}
         {activeTab === 'configuration' && <ConfigurationTab />}
         {activeTab === 'analytics' && <AnalyticsTab currentUser={currentUser} />}
+        {activeTab === 'chronicle' && <ChroniclePage refreshKey={refreshKey} currentUser={currentUser} demoMode={demoMode} />}
         {activeTab === 'wrapped' && (
           <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading...</div>}>
             <WrappedPage currentUser={currentUser} />
@@ -464,6 +473,7 @@ function PreferencesTab() {
           </select>
         </div>
       </div>
+
     </div>
   )
 }

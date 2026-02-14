@@ -304,6 +304,10 @@ setupExcalidrawRoutes(app);
 // OKR routes
 setupOkrRoutes(app);
 
+// Chronicle routes (timeline)
+const setupChronicleRoutes = require('./routes/chronicle');
+const { invalidateChronicleCache } = setupChronicleRoutes(app, { broadcast, getServerState });
+
 // Integration routes (Slack messaging, Groove, Jira reports, users, messages)
 registerIntegrationRoutes(app);
 
@@ -359,8 +363,9 @@ if (WORKSPACE_ROOT) {
 
   let fileChangeTimeout = null;
   watcher.on('all', (event, filePath) => {
-    // Invalidate structure cache on file changes
+    // Invalidate caches on file changes
     invalidateStructureCache();
+    invalidateChronicleCache();
 
     // Debounce rapid changes
     if (fileChangeTimeout) clearTimeout(fileChangeTimeout);
