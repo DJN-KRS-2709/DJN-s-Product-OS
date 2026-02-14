@@ -674,6 +674,178 @@ Return only the refined update text, no explanations.`;
   });
 
   // ============================================
+  // Voice AI processing endpoint
+  // ============================================
+
+  app.post('/api/voice/process', async (req, res) => {
+    const { transcript, history, context } = req.body;
+
+    if (!transcript) {
+      return res.status(400).json({ error: 'Transcript required' });
+    }
+
+    await loadOpenAiSecret();
+
+    const openaiApiKey = getOpenAiApiKey();
+    if (!openaiApiKey) {
+      return res.status(500).json({ error: 'AI service not configured' });
+    }
+
+    try {
+      const domains = context?.domains || [];
+      const currentPage = context?.currentPage || '/';
+      const currentDomain = context?.currentDomain || null;
+      const tasks = context?.tasks || '';
+
+      // Build domain summary with bets and goals
+      let domainSummary = 'none loaded';
+      if (domains.length > 0) {
+        domainSummary = domains.map(d => {
+          if (typeof d === 'string') return `- ${d}`;
+          const parts = [`- ${d.name} (path: /domain/${d.name})`];
+          if (d.bets?.length) {
+            const betList = d.bets.map(b => {
+              if (typeof b === 'string') return b;
+              return `${b.name} → ${b.path}`;
+            });
+            parts.push(`  Bets: ${betList.join(', ')}`);
+          }
+          if (d.goals?.length) {
+            const validGoals = d.goals.filter(Boolean);
+            if (validGoals.length) parts.push(`  Goals: ${validGoals.join(', ')}`);
+          }
+          return parts.join('\n');
+        }).join('\n');
+      }
+
+      // Build tasks context
+      const tasksContext = tasks
+        ? `\nUser's current tasks (from tasks.md):\n${tasks}\n`
+        : '';
+
+      const systemPrompt = `You are a voice assistant for Product OS, a product management application. You help the user navigate the app and answer questions about their work using natural language.
+
+Available pages and what they contain:
+- / (Dashboard) — overview of domains, bets, and recent activity
+- /tasks — task board with kanban columns
+- /metrics — product metrics and charts
+- /okrs — OKRs and goal tracking
+- /calendar — Google Calendar integration
+- /updates — Slack messages and status updates
+- /draw or /diagrams — Excalidraw whiteboard
+- /settings — app configuration
+- /domain/{name} — browse a specific domain's contents
+- /domain/{name}/bet/{bet} — view a specific bet within a domain
+
+Current page: ${currentPage}${currentDomain ? `\nCurrently viewing domain: ${currentDomain} — when the user asks about "my bets" or "my work" without specifying a domain, answer in the context of this domain.` : ''}
+User: ${context?.user || 'unknown'}
+
+Workspace — domains and bets:
+${domainSummary}
+${tasksContext}
+Available actions (pick exactly one per response):
+
+1. "navigate" — go to an app page. Requires "path".
+2. "toggle-terminal" — ONLY use this when the user says "open terminal" or "close terminal" with NO command to type.
+3. "terminal-input" — type/run a shell command in the terminal. Requires "text". Use for shell commands like ls, git, npm, etc.
+4. "claude" — ask Claude Code to do something in the workspace. Requires "prompt". This opens the terminal and sends the prompt to the Claude Code CLI, which has full access to the workspace, CLAUDE.md, and all project files. Use this for ANY deep question about workspace content, bets, domains, tasks, analysis, writing, or anything that benefits from reading actual files.
+5. "none" — just reply with text, no UI action. Use for simple factual answers you can give from the context above.
+
+CHOOSING BETWEEN ACTIONS:
+- Simple navigation ("go to tasks") → "navigate"
+- Shell commands ("run ls", "type git status") → "terminal-input"
+- Deep workspace questions ("tell me about the self-serve adjustments bet", "what's the status of pattern validation", "summarize my active bets", "draft an update for adjustments", "help me with X") → "claude"
+- Anything requiring reading files, analysis, writing, or actions the user says "let's do" or "take action on" → "claude"
+- Simple factual answers from the context above (listing domain names, current page) → "none"
+
+When in doubt between "none" and "claude", prefer "claude" — it gives a much better answer.
+
+IMPORTANT: When the user says "type X in the terminal", "run X in terminal", "write X in the terminal", or "in the terminal type/run/write X", you MUST use "terminal-input" with the text they want typed. NEVER use "toggle-terminal" when the user wants to type something.
+
+The user's speech is transcribed and may contain recognition errors. Common corrections:
+- "get status" or "get stats" → "git status"
+- "get log" → "git log"
+- "get diff" → "git diff"
+- "get pull" → "git pull"
+- "get push" → "git push"
+- "get commit" → "git commit"
+- "LS" or "less" → "ls"
+- "CD" → "cd"
+- "and PM" → "npm"
+- "clod" or "cloud" (in coding context) → "claude"
+Apply these corrections when the context is clearly a terminal command.
+
+Common speech-to-text errors for product terms:
+- "pets", "that's", "vets", "beds", "debts" → likely "bets" (as in product bets)
+- "domains" may be heard as "to mains" or "the mains"
+- "but" at the end of a sentence → likely "bet"
+Correct these based on context.
+
+You MUST respond with valid JSON in this exact format (one of these):
+{"action": {"type": "navigate", "path": "/tasks"}, "reply": "Opening your task board."}
+{"action": {"type": "toggle-terminal"}, "reply": "Opening the terminal."}
+{"action": {"type": "terminal-input", "text": "git status"}, "reply": "Running git status."}
+{"action": {"type": "claude", "prompt": "Summarize the current status of the self-serve adjustments bet"}, "reply": "Let me look into that for you."}
+{"action": {"type": "none"}, "reply": "Your answer here."}
+
+Rules:
+- Be conversational but concise — 1-2 sentences max for replies.
+- When the user asks to go somewhere, navigate there.
+- For simple questions about domain/bet names, you can answer directly using the workspace context above (type "none").
+- For deeper questions about bet status, content, analysis, writing, or anything requiring reading workspace files, use "claude" with a clear prompt that captures what the user is asking.
+- For navigation, use the EXACT paths provided in the workspace context above (e.g. the "→ /domain/..." paths listed next to each bet). Do NOT guess or construct paths yourself.
+- Match domain and bet names loosely — the user may say partial names.
+- When the user wants to run a shell command in the terminal, use "terminal-input".
+- If you're unsure what the user wants, ask for clarification (type "none").
+- Only return raw JSON — no markdown, no code fences.`;
+
+      const messages = [
+        { role: 'system', content: systemPrompt },
+        ...(history || []).slice(-10),
+        { role: 'user', content: transcript }
+      ];
+
+      const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${openaiApiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o',
+          messages,
+          temperature: 0.3,
+          max_tokens: 500
+        })
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('OpenAI API error:', errorText);
+        return res.status(500).json({ error: 'Failed to process voice command' });
+      }
+
+      const data = await response.json();
+      const content = data.choices?.[0]?.message?.content?.trim();
+
+      if (!content) {
+        return res.status(500).json({ error: 'No response from AI' });
+      }
+
+      try {
+        const parsed = JSON.parse(content);
+        res.json(parsed);
+      } catch {
+        // AI didn't return valid JSON — wrap as a text reply
+        res.json({ action: { type: 'none' }, reply: content });
+      }
+    } catch (e) {
+      console.error('Error processing voice command:', e);
+      res.status(500).json({ error: 'Failed to process voice command: ' + e.message });
+    }
+  });
+
+  // ============================================
   // Jira description update endpoint
   // ============================================
 

@@ -8,6 +8,7 @@ export default function useVoiceInput() {
   const isListeningRef = useRef(false)
   const recognitionRef = useRef(null)
   const onTranscriptRef = useRef(null)
+  const onInterimRef = useRef(null)
 
   const isSupported = !!SpeechRecognition
 
@@ -20,7 +21,7 @@ export default function useVoiceInput() {
     }
   }, [])
 
-  const startListening = useCallback((onTranscript) => {
+  const startListening = useCallback((onTranscript, onInterim) => {
     if (!SpeechRecognition) return
 
     // Stop any existing session
@@ -30,11 +31,12 @@ export default function useVoiceInput() {
     }
 
     onTranscriptRef.current = onTranscript
+    onInterimRef.current = onInterim || null
     setError(null)
 
     const recognition = new SpeechRecognition()
     recognition.continuous = true
-    recognition.interimResults = false
+    recognition.interimResults = !!onInterim
     recognition.lang = 'en-US'
     recognitionRef.current = recognition
 
@@ -42,7 +44,11 @@ export default function useVoiceInput() {
       for (let i = event.resultIndex; i < event.results.length; i++) {
         if (event.results[i].isFinal) {
           const text = event.results[i][0].transcript
+          onInterimRef.current?.('')
           onTranscriptRef.current?.(text)
+        } else if (onInterimRef.current) {
+          const text = event.results[i][0].transcript
+          onInterimRef.current(text)
         }
       }
     }
@@ -82,11 +88,11 @@ export default function useVoiceInput() {
     }
   }, [stopListening])
 
-  const toggleListening = useCallback((onTranscript) => {
+  const toggleListening = useCallback((onTranscript, onInterim) => {
     if (isListeningRef.current) {
       stopListening()
     } else {
-      startListening(onTranscript)
+      startListening(onTranscript, onInterim)
     }
   }, [startListening, stopListening])
 

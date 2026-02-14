@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target } from 'lucide-react'
+import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, Mic, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
 
@@ -27,7 +27,7 @@ const DEMO_DOMAINS = [
   }
 ]
 
-function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, currentUser, demoMode }) {
+function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, voiceOverlayOpen, onToggleVoiceOverlay, currentUser, demoMode }) {
   const [expandedDomains, setExpandedDomains] = useState({})
   const [slackUnread, setSlackUnread] = useState(0)
 
@@ -206,6 +206,14 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         >
           <PenTool />
           Diagrams
+        </div>
+        <div
+          className={`nav-item ${voiceOverlayOpen ? 'active' : ''}`}
+          onClick={onToggleVoiceOverlay}
+          title="Toggle voice assistant (Ctrl+Shift+V)"
+        >
+          <Mic />
+          Voice
         </div>
         <div
           className={`nav-item ${terminalOpen ? 'active' : ''}`}
