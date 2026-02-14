@@ -41,6 +41,9 @@ const { registerRoutes: registerWrappedRoutes } = require('./routes/wrapped');
 // Shared security middleware
 const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
 
+// Shared security middleware
+const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
+
 // ============================================
 // Express app setup
 // ============================================
@@ -310,6 +313,14 @@ registerWrappedRoutes(app);
 // Action Queue routes (approval queue, triggers, SSE events)
 const setupActionQueueRoutes = require('./routes/action-queue');
 setupActionQueueRoutes(app, { broadcast, getServerState });
+
+// ============================================
+// Global error handler (must be after all routes)
+// ============================================
+app.use((err, req, res, _next) => {
+  console.error('Unhandled error:', err);
+  res.status(err.status || 500).json({ error: sanitizeError(err) });
+});
 
 // ============================================
 // Global error handler (must be after all routes)
