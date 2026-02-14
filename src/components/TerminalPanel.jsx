@@ -1,6 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { X, Plus, Terminal as TerminalIcon, Maximize2, Minimize2, PanelRightClose, PanelLeftClose } from 'lucide-react'
 import Terminal from './Terminal'
+import useVoiceInput from '../hooks/useVoiceInput'
+import DictationButton from './DictationButton'
 
 const MIN_WIDTH = 300
 const MAX_WIDTH = 1200
@@ -22,6 +24,8 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
   const [isMaximized, setIsMaximized] = useState(false)
   const isResizing = useRef(false)
   const panelRef = useRef(null)
+  const terminalRefs = useRef({})
+  const { isListening, isSupported, error: dictationError, toggleListening } = useVoiceInput()
 
   const isFocusMode = width > MAX_WIDTH
 
@@ -51,6 +55,23 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isMaximized])
+
+  // Cmd+Shift+D to toggle dictation
+  useEffect(() => {
+    if (!isOpen || !isSupported) return
+
+    const handleKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'D') {
+        e.preventDefault()
+        toggleListening((text) => {
+          terminalRefs.current[activeTerminalId]?.sendInput(text)
+        })
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, isSupported, toggleListening, activeTerminalId])
 
   // Exit focus mode when navigating to a new page
   useEffect(() => {
@@ -250,6 +271,14 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
           </button>
         </div>
         <div className="terminal-header-actions" data-tour="terminal-actions">
+          <DictationButton
+            isListening={isListening}
+            isSupported={isSupported}
+            error={dictationError}
+            onToggle={() => toggleListening((text) => {
+              terminalRefs.current[activeTerminalId]?.sendInput(text)
+            })}
+          />
           {!isMaximized && (
             isFocusMode ? (
               <button className="terminal-collapse-btn" onClick={exitFocusMode} title="Exit focus mode">
@@ -273,6 +302,7 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
         {terminals.map((term) => (
           <Terminal
             key={term.id}
+            ref={el => { terminalRefs.current[term.id] = el }}
             id={term.id}
             isVisible={isOpen && term.id === activeTerminalId}
             startupCommand={term.startupCommand}

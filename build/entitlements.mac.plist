@@ -27,5 +27,9 @@
     <!-- Allow spawning child processes (for terminal) -->
     <key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>
+
+    <!-- Microphone access for voice dictation -->
+    <key>com.apple.security.device.microphone</key>
+    <true/>
 </dict>
 </plist>
