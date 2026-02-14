@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, Mic, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target, Inbox, LogOut } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
@@ -38,6 +38,36 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
   }, [onNavigate])
   const [notificationsEnabled, setNotificationsEnabled] = useState(false)
   const lastNotifiedRef = useRef(new Set())
+  const [hiddenItems, setHiddenItems] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pm-os-hidden-items')) || { domains: [], bets: [] }
+    } catch {
+      return { domains: [], bets: [] }
+    }
+  })
+
+  useEffect(() => {
+    const handler = () => {
+      try {
+        setHiddenItems(JSON.parse(localStorage.getItem('pm-os-hidden-items')) || { domains: [], bets: [] })
+      } catch {
+        setHiddenItems({ domains: [], bets: [] })
+      }
+    }
+    window.addEventListener('workspace-visibility-changed', handler)
+    return () => window.removeEventListener('workspace-visibility-changed', handler)
+  }, [])
+
+  const filteredDomains = useMemo(() => {
+    return (structure.domains || [])
+      .filter(d => !hiddenItems.domains.includes(d.name))
+      .map(d => ({
+        ...d,
+        activeBets: (d.activeBets || []).filter(b => !hiddenItems.bets.includes(`${d.name}/${b.name}`)),
+        folders: (d.folders || []).filter(f => !hiddenItems.bets.includes(`${d.name}/${f.name}`)),
+      }))
+  }, [structure.domains, hiddenItems])
+
   const [isDark, setIsDark] = useState(() => {
     const saved = localStorage.getItem('theme')
     return saved === 'dark'
@@ -294,7 +324,7 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
             <FolderOpen size={14} />
             Domains
           </div>
-          {(demoMode ? DEMO_DOMAINS : (structure.domains || [])).map(domain => (
+          {(demoMode ? DEMO_DOMAINS : filteredDomains).map(domain => (
             <div key={domain.name}>
               <div
                 className={`domain-item ${expandedDomains[domain.name] ? 'active' : ''}`}

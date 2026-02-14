@@ -42,9 +42,6 @@ const { registerRoutes: registerWrappedRoutes } = require('./routes/wrapped');
 // Shared security middleware
 const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
 
-// Shared security middleware
-const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
-
 // ============================================
 // Express app setup
 // ============================================
@@ -218,7 +215,7 @@ function broadcast(event, data) {
 async function syncWorkspaceRepo() {
   if (!WORKSPACE_REPO) {
     // Using WORKSPACE_ROOT directly, no sync needed
-    if (!process.env.WORKSPACE_ROOT) {
+    if (!WORKSPACE_ROOT) {
       console.error('\n========================================');
       console.error('ERROR: No workspace configured.');
       console.error('');
@@ -226,9 +223,9 @@ async function syncWorkspaceRepo() {
       console.error('  WORKSPACE_ROOT=/path/to/your/workspace');
       console.error('  WORKSPACE_REPO=git@host:org/repo.git');
       console.error('');
-      console.error('See .env.local.example for details.');
+      console.error('Or create a workspace at ~/workspace with a domains/ directory.');
       console.error('========================================\n');
-      throw new Error('No workspace configured. Set WORKSPACE_ROOT or WORKSPACE_REPO in .env.local');
+      throw new Error('No workspace configured. Set WORKSPACE_ROOT or WORKSPACE_REPO in .env.local, or create ~/workspace/domains/');
     }
     console.log(`Using workspace: ${WORKSPACE_ROOT}`);
     return;

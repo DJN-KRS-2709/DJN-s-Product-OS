@@ -1,6 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { Settings, Link2, Palette, BarChart3, Check, Loader2, RefreshCw, ExternalLink, Sun, Moon, Bell, BellOff, Eye, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, CircleDot, Wrench, Save, Info, Gift, ScrollText } from 'lucide-react'
+import { Settings, Link2, Palette, BarChart3, Check, Loader2, RefreshCw, ExternalLink, Sun, Moon, Bell, BellOff, Eye, EyeOff, MousePointer, Zap, Users, Clock, TrendingUp, AlertCircle, CircleDot, Wrench, Save, Info, Gift, ScrollText, FolderOpen, ChevronDown, ChevronRight } from 'lucide-react'
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import ChroniclePage from './ChroniclePage'
 
@@ -408,6 +408,58 @@ function PreferencesTab() {
     localStorage.setItem('pm-os-default-task-view', view)
   }
 
+  // Workspace visibility
+  const [workspaceStructure, setWorkspaceStructure] = useState(null)
+  const [expandedVisibility, setExpandedVisibility] = useState({})
+  const [hiddenItems, setHiddenItems] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('pm-os-hidden-items')) || { domains: [], bets: [] }
+    } catch {
+      return { domains: [], bets: [] }
+    }
+  })
+
+  useEffect(() => {
+    fetch('/api/structure')
+      .then(r => r.json())
+      .then(data => setWorkspaceStructure(data))
+      .catch(() => {})
+  }, [])
+
+  const updateHiddenItems = (next) => {
+    setHiddenItems(next)
+    localStorage.setItem('pm-os-hidden-items', JSON.stringify(next))
+    window.dispatchEvent(new CustomEvent('workspace-visibility-changed'))
+  }
+
+  const toggleDomainVisibility = (domainName) => {
+    const next = { ...hiddenItems }
+    if (next.domains.includes(domainName)) {
+      next.domains = next.domains.filter(d => d !== domainName)
+    } else {
+      next.domains = [...next.domains, domainName]
+    }
+    updateHiddenItems(next)
+  }
+
+  const toggleBetVisibility = (domainName, betName) => {
+    const key = `${domainName}/${betName}`
+    const next = { ...hiddenItems }
+    if (next.bets.includes(key)) {
+      next.bets = next.bets.filter(b => b !== key)
+    } else {
+      next.bets = [...next.bets, key]
+    }
+    updateHiddenItems(next)
+  }
+
+  const showAll = () => updateHiddenItems({ domains: [], bets: [] })
+
+  const hideAll = () => {
+    if (!workspaceStructure?.domains) return
+    updateHiddenItems({ domains: workspaceStructure.domains.map(d => d.name), bets: [] })
+  }
+
   return (
     <div className="settings-section">
       <h2>Appearance</h2>
@@ -473,6 +525,79 @@ function PreferencesTab() {
           </select>
         </div>
       </div>
+
+      {workspaceStructure?.domains && workspaceStructure.domains.length > 0 && (
+        <>
+          <h2>Workspace Visibility</h2>
+          <p className="settings-section-desc">
+            Configure which domains and bets appear in the sidebar.
+          </p>
+
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+            <button className="btn-small" onClick={showAll}>Show All</button>
+            <button className="btn-small" onClick={hideAll}>Hide All</button>
+          </div>
+
+          <div className="workspace-visibility-list">
+            {workspaceStructure.domains.map(domain => {
+              const isDomainHidden = hiddenItems.domains.includes(domain.name)
+              const allItems = [
+                ...(domain.activeBets || []),
+                ...(domain.folders || []).filter(f => f.name !== '01_active_bets')
+              ]
+
+              const isExpanded = expandedVisibility[domain.name]
+
+              return (
+                <div key={domain.name} className="workspace-visibility-domain">
+                  <div
+                    className={`workspace-visibility-row domain-row ${isDomainHidden ? 'hidden-item' : ''}`}
+                  >
+                    <div className="workspace-visibility-label">
+                      {allItems.length > 0 && (
+                        <span
+                          className="workspace-visibility-expand"
+                          onClick={() => setExpandedVisibility(prev => ({ ...prev, [domain.name]: !prev[domain.name] }))}
+                        >
+                          {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </span>
+                      )}
+                      <FolderOpen size={14} />
+                      <span
+                        onClick={() => setExpandedVisibility(prev => ({ ...prev, [domain.name]: !prev[domain.name] }))}
+                        style={{ cursor: 'pointer' }}
+                      >{domain.name}</span>
+                    </div>
+                    <span className="workspace-visibility-toggle" onClick={() => toggleDomainVisibility(domain.name)}>
+                      {isDomainHidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </span>
+                  </div>
+
+                  {isExpanded && allItems.map(item => {
+                    const betKey = `${domain.name}/${item.name}`
+                    const isBetHidden = isDomainHidden || hiddenItems.bets.includes(betKey)
+
+                    return (
+                      <div
+                        key={item.name}
+                        className={`workspace-visibility-row bet-row ${isBetHidden ? 'hidden-item' : ''}`}
+                        style={isDomainHidden ? { opacity: 0.4, pointerEvents: 'none' } : undefined}
+                      >
+                        <div className="workspace-visibility-label">
+                          <span>{item.name}</span>
+                        </div>
+                        <span className="workspace-visibility-toggle" onClick={() => toggleBetVisibility(domain.name, item.name)}>
+                          {isBetHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
 
     </div>
   )
@@ -1537,6 +1662,81 @@ const styles = `
   font-size: 13px;
   width: 100%;
   box-sizing: border-box;
+}
+
+/* Workspace Visibility */
+.workspace-visibility-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.workspace-visibility-domain {
+  margin-bottom: 4px;
+}
+
+.workspace-visibility-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.workspace-visibility-row:hover {
+  background: var(--bg-secondary);
+}
+
+.workspace-visibility-row.domain-row {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.workspace-visibility-row.bet-row {
+  padding-left: 36px;
+  font-size: 13px;
+}
+
+.workspace-visibility-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+}
+
+.workspace-visibility-row.hidden-item .workspace-visibility-label {
+  color: var(--text-muted);
+}
+
+.workspace-visibility-row > svg {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.workspace-visibility-expand {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.workspace-visibility-toggle {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--text-secondary);
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.workspace-visibility-toggle:hover {
+  color: var(--text-primary);
+}
+
+.workspace-visibility-row.hidden-item .workspace-visibility-toggle {
+  color: var(--text-muted);
 }
 `
 
