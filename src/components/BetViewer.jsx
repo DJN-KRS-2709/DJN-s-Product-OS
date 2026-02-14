@@ -72,13 +72,40 @@ function BetViewer({ refreshKey }) {
   const [saving, setSaving] = useState(false)
   const [goals, setGoals] = useState([])
   const [currentGoalId, setCurrentGoalId] = useState(null)
+  const [resolvedBet, setResolvedBet] = useState(bet)
 
-  const basePath = `/domains/${domain}/${bet}`
+  const basePath = `/domains/${domain}/${resolvedBet}`
 
   useEffect(() => {
-    fetchBetFiles()
+    resolveBetAndFetch()
     fetchGoals()
   }, [domain, bet])
+
+  // Try the URL bet name first, then fall back to spaces-for-hyphens
+  const resolveBetAndFetch = async () => {
+    setLoading(true)
+    const loadedFiles = await tryFetchBetFiles(bet)
+    if (Object.keys(loadedFiles).length > 0) {
+      setResolvedBet(bet)
+      setFiles(loadedFiles)
+      setLoading(false)
+      return
+    }
+    // Try replacing hyphens with spaces (URL-friendly → filesystem)
+    const altBet = bet.replace(/-/g, ' ')
+    if (altBet !== bet) {
+      const altFiles = await tryFetchBetFiles(altBet)
+      if (Object.keys(altFiles).length > 0) {
+        setResolvedBet(altBet)
+        setFiles(altFiles)
+        setLoading(false)
+        return
+      }
+    }
+    setResolvedBet(bet)
+    setFiles(loadedFiles)
+    setLoading(false)
+  }
 
   const fetchGoals = async () => {
     try {
@@ -93,17 +120,17 @@ function BetViewer({ refreshKey }) {
 
   useEffect(() => {
     if (!editing && refreshKey > 0) {
-      fetchBetFiles()
+      resolveBetAndFetch()
     }
   }, [refreshKey])
 
-  const fetchBetFiles = async () => {
-    setLoading(true)
+  const tryFetchBetFiles = async (betName) => {
+    const tryPath = `/domains/${domain}/${betName}`
     const loadedFiles = {}
 
     for (const file of BET_FILES) {
       try {
-        const res = await fetch(`/api/file?path=${encodeURIComponent(`${basePath}/${file.key}.md`)}`)
+        const res = await fetch(`/api/file?path=${encodeURIComponent(`${tryPath}/${file.key}.md`)}`)
         if (res.ok) {
           const data = await res.json()
           loadedFiles[file.key] = data.content
@@ -125,6 +152,12 @@ function BetViewer({ refreshKey }) {
       }
     }
 
+    return loadedFiles
+  }
+
+  const fetchBetFiles = async () => {
+    setLoading(true)
+    const loadedFiles = await tryFetchBetFiles(resolvedBet)
     setFiles(loadedFiles)
     setLoading(false)
   }

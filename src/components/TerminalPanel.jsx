@@ -201,17 +201,36 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       addTerminal('My Initiative', 'claude', prompt)
     }
 
+    const handleTerminalSendInput = (event) => {
+      const { text } = event.detail
+      if (text) {
+        onRequestOpen?.()
+        terminalRefs.current[activeTerminalId]?.sendInput(text)
+      }
+    }
+
+    const handleOpenClaudeVoice = (event) => {
+      const { prompt } = event.detail
+
+      onRequestOpen?.()
+      addTerminal('Voice', 'claude', prompt)
+    }
+
     window.addEventListener('open-claude-task', handleOpenClaudeTask)
     window.addEventListener('open-claude-meeting', handleOpenClaudeMeeting)
     window.addEventListener('open-claude-slack', handleOpenClaudeSlack)
     window.addEventListener('open-claude-initiative', handleOpenClaudeInitiative)
+    window.addEventListener('terminal-send-input', handleTerminalSendInput)
+    window.addEventListener('open-claude-voice', handleOpenClaudeVoice)
     return () => {
       window.removeEventListener('open-claude-task', handleOpenClaudeTask)
       window.removeEventListener('open-claude-meeting', handleOpenClaudeMeeting)
       window.removeEventListener('open-claude-slack', handleOpenClaudeSlack)
       window.removeEventListener('open-claude-initiative', handleOpenClaudeInitiative)
+      window.removeEventListener('terminal-send-input', handleTerminalSendInput)
+      window.removeEventListener('open-claude-voice', handleOpenClaudeVoice)
     }
-  }, [addTerminal, onRequestOpen])
+  }, [addTerminal, activeTerminalId, onRequestOpen])
 
   const closeTerminal = useCallback((id, e) => {
     e.stopPropagation()
