@@ -243,6 +243,7 @@ function App() {
               <Route path="/actions" element={<ActionQueue currentUser={currentUser} />} />
               <Route path="/updates" element={<UpdatesPage currentUser={currentUser} demoMode={showTour} />} />
               <Route path="/settings" element={<SettingsPage currentUser={currentUser} />} />
+              <Route path="/settings/:tab" element={<SettingsPage currentUser={currentUser} />} />
               <Route path="/draw" element={<ExcalidrawPage />} />
               <Route path="/diagrams" element={<ExcalidrawPage />} />
               <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />

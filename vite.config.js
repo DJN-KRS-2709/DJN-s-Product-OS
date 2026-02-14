@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const BACKEND_PORT = process.env.PORT || 31415
+const VITE_PORT = process.env.VITE_PORT || 5847
+
 // Determine base path based on environment
 const getBase = () => {
   if (process.env.SNOW_DEPLOY) return '/spa/pm-os/'
@@ -12,11 +15,11 @@ export default defineConfig({
   plugins: [react()],
   base: getBase(),
   server: {
-    port: 5847,
+    port: VITE_PORT,
     proxy: {
-      '/api': 'http://localhost:31415',
+      '/api': `http://localhost:${BACKEND_PORT}`,
       '/terminal': {
-        target: 'http://localhost:31415',
+        target: `http://localhost:${BACKEND_PORT}`,
         ws: true,
         changeOrigin: true
       }

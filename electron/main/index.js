@@ -33,6 +33,11 @@ function createWindow() {
     }
   });
 
+  // Auto-approve microphone permission requests for voice dictation
+  mainWindow.webContents.session.setPermissionRequestHandler((wc, permission, cb) => {
+    cb(['media', 'microphone'].includes(permission));
+  });
+
   // Create native menu
   createMenu(mainWindow);
 
