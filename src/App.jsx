@@ -3,6 +3,7 @@ import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-
 import { useAnalytics } from './hooks/useAnalytics'
 import Sidebar from './components/Sidebar'
 import UserPrompt from './components/UserPrompt'
+import GoogleSignIn from './components/GoogleSignIn'
 import OnboardingTour from './components/OnboardingTour'
 import ErrorBoundary from './components/ErrorBoundary'
 import UpdateBanner from './components/UpdateBanner'
@@ -29,6 +30,7 @@ function PageLoader() {
 }
 
 const CURRENT_USER_KEY = 'pm-os-current-user'
+const CURRENT_USER_DATA_KEY = 'pm-os-current-user-data'
 const TOUR_COMPLETED_KEY = 'pm-os-tour-completed'
 
 // Safe localStorage helper (handles private browsing, quota exceeded, etc.)
@@ -60,6 +62,13 @@ function App() {
   const [currentUser, setCurrentUser] = useState(() => {
     return safeLocalStorage.getItem(CURRENT_USER_KEY) || null
   })
+  const [currentUserData, setCurrentUserData] = useState(() => {
+    try {
+      const stored = safeLocalStorage.getItem(CURRENT_USER_DATA_KEY)
+      return stored ? JSON.parse(stored) : null
+    } catch { return null }
+  })
+  const [showManualLogin, setShowManualLogin] = useState(false)
   const [showTour, setShowTour] = useState(() => {
     return !safeLocalStorage.getItem(TOUR_COMPLETED_KEY)
   })
@@ -74,6 +83,38 @@ function App() {
     safeLocalStorage.setItem(CURRENT_USER_KEY, username)
     setCurrentUser(username)
   }
+
+  const handleSsoSuccess = (user) => {
+    safeLocalStorage.setItem(CURRENT_USER_KEY, user.username)
+    safeLocalStorage.setItem(CURRENT_USER_DATA_KEY, JSON.stringify(user))
+    setCurrentUser(user.username)
+    setCurrentUserData(user)
+  }
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/sso/logout', { method: 'POST', credentials: 'include' })
+    } catch {}
+    safeLocalStorage.setItem(CURRENT_USER_KEY, '')
+    safeLocalStorage.setItem(CURRENT_USER_DATA_KEY, '')
+    localStorage.removeItem('pm_os_session_id')
+    setCurrentUser(null)
+    setCurrentUserData(null)
+  }
+
+  // Check SSO session on mount
+  useEffect(() => {
+    if (currentUser) return // Already logged in
+
+    fetch('/api/auth/sso/status', { credentials: 'include' })
+      .then(r => r.json())
+      .then(data => {
+        if (data.authenticated && data.user) {
+          handleSsoSuccess(data.user)
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   const completeTour = useCallback(() => {
     safeLocalStorage.setItem(TOUR_COMPLETED_KEY, 'true')
@@ -224,8 +265,16 @@ function App() {
 
   const currentView = location.pathname.split('/')[1] || 'dashboard'
 
-  // Show user prompt if no user is set
+  // Show sign-in screen if no user is set
   if (!currentUser) {
+    if (!showManualLogin) {
+      return (
+        <GoogleSignIn
+          onSuccess={handleSsoSuccess}
+          onFallback={() => setShowManualLogin(true)}
+        />
+      )
+    }
     return <UserPrompt onSubmit={handleSetUser} />
   }
 
@@ -241,6 +290,8 @@ function App() {
         voiceOverlayOpen={voiceOverlayOpen}
         onToggleVoiceOverlay={toggleVoiceOverlay}
         currentUser={currentUser}
+        currentUserData={currentUserData}
+        onLogout={handleLogout}
         demoMode={showTour}
         actionCount={actionCount}
       />

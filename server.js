@@ -12,6 +12,7 @@ console.log('============================');
 
 const express = require('express');
 const cors = require('cors');
+const cookieParser = require('cookie-parser');
 const fs = require('fs').promises;
 const path = require('path');
 const http = require('http');
@@ -90,12 +91,26 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 app.use(express.json());
+app.use(cookieParser());
 
 // --- Security: Authentication middleware ---
 const PM_OS_TOKEN = process.env.PM_OS_TOKEN;
+const { getSession } = require('./lib/sessions');
 
 function authenticateUser(req, res, next) {
-  // Extract bearer token
+  // 1. Check SSO session cookie
+  const sessionId = req.cookies?.pm_os_session;
+  if (sessionId) {
+    const session = getSession(sessionId);
+    if (session) {
+      req.user = session.username;
+      req.authenticated = true;
+      req.ssoSession = session;
+      return next();
+    }
+  }
+
+  // 2. Extract bearer token
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7);
@@ -104,7 +119,7 @@ function authenticateUser(req, res, next) {
     }
   }
 
-  // Extract and validate username from header, query param, or body
+  // 3. Extract and validate username from header, query param, or body
   const rawUser = req.query.user || req.headers['x-pm-user'] || req.body?.user;
   req.user = sanitizeUsername(rawUser) || null;
 
@@ -159,7 +174,7 @@ app.use((req, res, next) => {
 });
 
 // Workspace guard — return clear error for workspace-dependent endpoints
-const WORKSPACE_FREE_PATHS = ['/api/health', '/api/config', '/api/events', '/api/analytics', '/api/actions', '/api/wrapped'];
+const WORKSPACE_FREE_PATHS = ['/api/health', '/api/config', '/api/events', '/api/analytics', '/api/actions', '/api/wrapped', '/api/auth'];
 app.use('/api', (req, res, next) => {
   if (WORKSPACE_ROOT) return next();
   if (WORKSPACE_FREE_PATHS.some(p => req.baseUrl + req.path === p || (req.baseUrl + req.path).startsWith(p + '/'))) {
