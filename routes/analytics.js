@@ -9,6 +9,8 @@ const {
 const { sanitizeError } = require('../middleware/security');
 
 // BigQuery analytics configuration
+// Analytics always uses pm-os-shared (shared across all teams), not team-specific GCP_PROJECT
+const ANALYTICS_BQ_PROJECT = 'pm-os-shared';
 const ANALYTICS_BQ_DATASET = 'pm_os_analytics';
 const ANALYTICS_BQ_TABLE = 'events';
 let bigqueryClient = null;
@@ -54,7 +56,7 @@ async function appendAnalyticsEvents(newEvents) {
 async function streamEventsToBigQuery(events) {
   try {
     if (!bigqueryClient) {
-      bigqueryClient = new BigQuery({ projectId: getConfig('gcpProject') });
+      bigqueryClient = new BigQuery({ projectId: ANALYTICS_BQ_PROJECT });
     }
 
     const rows = events.map(e => ({
@@ -84,7 +86,7 @@ async function streamEventsToBigQuery(events) {
 async function queryAnalyticsFromBigQuery(query, params = {}) {
   try {
     if (!bigqueryClient) {
-      bigqueryClient = new BigQuery({ projectId: getConfig('gcpProject') });
+      bigqueryClient = new BigQuery({ projectId: ANALYTICS_BQ_PROJECT });
     }
 
     const options = {
@@ -270,7 +272,7 @@ function registerRoutes(app) {
           COUNT(CASE WHEN type = 'session' AND action = 'start' THEN 1 END) as sessions,
           AVG(CASE WHEN type = 'api_call' THEN CAST(JSON_EXTRACT_SCALAR(metadata, '$.duration') AS FLOAT64) END) as avg_latency,
           COUNTIF(type = 'api_call' AND CAST(JSON_EXTRACT_SCALAR(metadata, '$.statusCode') AS INT64) >= 400) as error_count
-        FROM \`${getConfig('gcpProject')}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
+        FROM \`${ANALYTICS_BQ_PROJECT}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
         WHERE TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @days DAY) <= timestamp
           AND user NOT IN ('anonymous', 'demo-user', 'testuser')
           AND NOT STARTS_WITH(user, 'test')
@@ -341,7 +343,7 @@ function registerRoutes(app) {
           SELECT
             DATE(timestamp) as date,
             target as page
-          FROM \`${getConfig('gcpProject')}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
+          FROM \`${ANALYTICS_BQ_PROJECT}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
           WHERE type = 'page_view'
             AND TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @days DAY) <= timestamp
             AND user NOT IN ('anonymous', 'demo-user', 'testuser')
@@ -429,7 +431,7 @@ function registerRoutes(app) {
             target as endpoint,
             CAST(JSON_EXTRACT_SCALAR(metadata, '$.duration') AS FLOAT64) as duration,
             CAST(JSON_EXTRACT_SCALAR(metadata, '$.statusCode') AS INT64) as status_code
-          FROM \`${getConfig('gcpProject')}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
+          FROM \`${ANALYTICS_BQ_PROJECT}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
           WHERE type = 'api_call'
             AND TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @days DAY) <= timestamp
             AND user NOT IN ('anonymous', 'demo-user', 'testuser')
@@ -517,7 +519,7 @@ function registerRoutes(app) {
         SELECT
           target as feature,
           COUNT(*) as count
-        FROM \`${getConfig('gcpProject')}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
+        FROM \`${ANALYTICS_BQ_PROJECT}.${ANALYTICS_BQ_DATASET}.${ANALYTICS_BQ_TABLE}\`
         WHERE type IN ('feature_usage', 'click')
           AND TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @days DAY) <= timestamp
           AND user NOT IN ('anonymous', 'demo-user', 'testuser')
