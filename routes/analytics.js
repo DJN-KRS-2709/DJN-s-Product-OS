@@ -6,6 +6,7 @@ const {
   ANALYTICS_DIR, ANALYTICS_EVENTS_FILE,
   ensurePmOsDir, GCP_PROJECT
 } = require('../lib/shared');
+const { sanitizeError } = require('../middleware/security');
 
 // BigQuery analytics configuration
 const ANALYTICS_BQ_DATASET = 'pm_os_analytics';
@@ -139,7 +140,7 @@ function registerRoutes(app) {
   app.post('/api/analytics/event', async (req, res) => {
     try {
       const { type, action, target, metadata, sessionId } = req.body;
-      const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+      const user = req.user || 'anonymous';
 
       // Skip excluded users
       if (await isExcludedAnalyticsUser(user)) {
@@ -162,7 +163,7 @@ function registerRoutes(app) {
       res.json({ success: true, id: event.id });
     } catch (e) {
       console.error('Error recording analytics event:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -170,7 +171,7 @@ function registerRoutes(app) {
   app.post('/api/analytics/events', async (req, res) => {
     try {
       const events = req.body?.events || [];
-      const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+      const user = req.user || 'anonymous';
 
       // Skip excluded users
       if (await isExcludedAnalyticsUser(user)) {
@@ -212,7 +213,7 @@ function registerRoutes(app) {
   app.post('/api/analytics/session', async (req, res) => {
     try {
       const { action, sessionId } = req.body || {};
-      const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+      const user = req.user || 'anonymous';
 
       // Skip excluded users
       if (await isExcludedAnalyticsUser(user)) {
@@ -325,7 +326,7 @@ function registerRoutes(app) {
       }
     } catch (e) {
       console.error('Error getting analytics summary:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -412,7 +413,7 @@ function registerRoutes(app) {
       }
     } catch (e) {
       console.error('Error getting pageviews:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -502,7 +503,7 @@ function registerRoutes(app) {
       }
     } catch (e) {
       console.error('Error getting API performance:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -560,7 +561,7 @@ function registerRoutes(app) {
       }
     } catch (e) {
       console.error('Error getting feature usage:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 

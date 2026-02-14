@@ -16,6 +16,8 @@ const {
   loadJiraToken, saveJiraToken, deleteJiraToken,
   getOpenAiApiKey, loadOpenAiSecret
 } = require('../lib/secrets');
+const { requireAuth, sanitizeError } = require('../middleware/security');
+const { rateLimiters } = require('../middleware/rateLimit');
 
 // Groove service auth
 const { Client: ServiceAuthClient } = require('@spotify-internal/node-service-auth');
@@ -353,7 +355,7 @@ const EMPLOYEES_CACHE_TTL = 3600000; // 1 hour
 async function loadAllEmployees() {
   try {
     const bigquery = new BigQuery({
-      projectId: 'fine-pm-em-staff'
+      projectId: GCP_PROJECT
     });
 
     console.log('Loading all employees from BigQuery REST API...');
@@ -509,12 +511,12 @@ function registerRoutes(app) {
 
       res.json({ reports });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
   // Send updates to Jira
-  app.post('/api/report/send', async (req, res) => {
+  app.post('/api/report/send', requireAuth, rateLimiters.externalApi, async (req, res) => {
     const { tickets, dryRun, user } = req.body; // tickets: [{ jiraTicket, updateText }]
 
     if (!user) {
@@ -602,7 +604,7 @@ function registerRoutes(app) {
   });
 
   // Refine update with AI
-  app.post('/api/report/refine', async (req, res) => {
+  app.post('/api/report/refine', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     const { updateText, betName, domain, user } = req.body;
 
     if (!updateText) {
@@ -678,7 +680,7 @@ Return only the refined update text, no explanations.`;
   // ============================================
 
   // Update Jira epic description from bet documents
-  app.post('/api/jira/update-description', express.json(), async (req, res) => {
+  app.post('/api/jira/update-description', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
     const { betPath, jiraTicket, user } = req.body;
 
     if (!betPath || !jiraTicket || !user) {
@@ -805,7 +807,7 @@ Write only the description text, nothing else.`;
       });
     } catch (e) {
       console.error('Error updating Jira description:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -844,7 +846,7 @@ Write only the description text, nothing else.`;
       res.json(results);
     } catch (e) {
       console.error('Groove details error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -884,7 +886,7 @@ Write only the description text, nothing else.`;
       res.json({ initiatives });
     } catch (e) {
       console.error('Groove search error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -909,11 +911,11 @@ Write only the description text, nothing else.`;
       `, { id: req.params.id });
       res.json(data.data?.epic || { error: 'Not found' });
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
-  app.post('/api/groove/link', express.json(), async (req, res) => {
+  app.post('/api/groove/link', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
     const { betName, jiraTicket, domain, statusPath, user, existingInitiativeId } = req.body;
 
     if (!betName || !statusPath) {
@@ -1066,7 +1068,7 @@ Write only the description text, nothing else.`;
       res.json({ success: true, initiativeId, dodId, epicId, jiraIssueKey });
     } catch (e) {
       console.error('Groove link error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -1075,7 +1077,7 @@ Write only the description text, nothing else.`;
   // ============================================
 
   app.get('/api/slack/channels', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -1131,12 +1133,12 @@ Write only the description text, nothing else.`;
       if (e.data?.error === 'missing_scope') {
         return res.json({ channels: [], error: 'missing_scope', needed: e.data.needed });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
-  app.post('/api/slack/send', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+  app.post('/api/slack/send', requireAuth, rateLimiters.externalApi, async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -1171,12 +1173,12 @@ Write only the description text, nothing else.`;
         await clearSlackTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // AI draft generation for thought leadership
-  app.post('/api/slack/draft', async (req, res) => {
+  app.post('/api/slack/draft', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     const openaiApiKey = getOpenAiApiKey();
     if (!openaiApiKey) {
       return res.status(500).json({
@@ -1249,12 +1251,12 @@ Write only the message text, no preamble or explanation.`
       res.json({ draft });
     } catch (e) {
       console.error('AI Gateway error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // AI message refinement
-  app.post('/api/slack/refine', async (req, res) => {
+  app.post('/api/slack/refine', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     const openaiApiKey = getOpenAiApiKey();
     if (!openaiApiKey) {
       return res.status(500).json({
@@ -1330,12 +1332,12 @@ Write only the improved message, nothing else.`;
       res.json({ refined });
     } catch (e) {
       console.error('AI Gateway error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Regenerate bet update using AI
-  app.post('/api/slack/regenerate-update', async (req, res) => {
+  app.post('/api/slack/regenerate-update', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     const openaiApiKey = getOpenAiApiKey();
     if (!openaiApiKey) {
       return res.status(500).json({
@@ -1411,12 +1413,12 @@ Write only the update text, nothing else.`;
       res.json({ updateText });
     } catch (e) {
       console.error('Regenerate update error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Refine bet update with a prompt
-  app.post('/api/slack/refine-update', async (req, res) => {
+  app.post('/api/slack/refine-update', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     const openaiApiKey = getOpenAiApiKey();
     if (!openaiApiKey) {
       return res.status(500).json({
@@ -1472,7 +1474,7 @@ Write only the refined update text, nothing else.`;
       res.json({ updateText });
     } catch (e) {
       console.error('Refine update error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -1482,7 +1484,7 @@ Write only the refined update text, nothing else.`;
 
   // Get DMs and mentions from Slack
   app.get('/api/slack/inbox', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -1603,12 +1605,12 @@ Write only the refined update text, nothing else.`;
       if (e.data?.error === 'missing_scope') {
         return res.json({ messages: [], error: 'missing_scope', needed: e.data.needed });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Generate AI response for a Slack message
-  app.post('/api/slack/suggest-reply', async (req, res) => {
+  app.post('/api/slack/suggest-reply', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     const openaiApiKey = getOpenAiApiKey();
     if (!openaiApiKey) {
       return res.status(500).json({
@@ -1684,13 +1686,13 @@ Write only the reply text, no preamble or explanation.`;
       res.json({ reply, replyType });
     } catch (e) {
       console.error('AI Gateway error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Reply to a message or thread
-  app.post('/api/slack/reply', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+  app.post('/api/slack/reply', requireAuth, rateLimiters.externalApi, async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -1725,7 +1727,7 @@ Write only the reply text, no preamble or explanation.`;
         await clearSlackTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -1735,7 +1737,7 @@ Write only the reply text, no preamble or explanation.`;
 
   // Get unread count for polling notifications (optimized with caching and parallelization)
   app.get('/api/slack/unread', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -1873,13 +1875,13 @@ Write only the reply text, no preamble or explanation.`;
       if (e.data?.error === 'missing_scope') {
         return res.json({ authenticated: true, unreadCount: 0, messages: [], error: 'missing_scope', needed: e.data.needed });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Mark messages as seen (update last seen timestamp)
-  app.post('/api/slack/mark-seen', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+  app.post('/api/slack/mark-seen', requireAuth, rateLimiters.fileOps, async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -1942,7 +1944,7 @@ Write only the reply text, no preamble or explanation.`;
 
       res.json({ bets });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: sanitizeError(error) });
     }
   });
 
@@ -2012,7 +2014,7 @@ Write only the reply text, no preamble or explanation.`;
   // ============================================
 
   // Record a sent message
-  app.post('/api/messages/record', async (req, res) => {
+  app.post('/api/messages/record', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const { type, destination, content, betName, domain, user } = req.body;
 
@@ -2045,7 +2047,7 @@ Write only the reply text, no preamble or explanation.`;
       res.json({ success: true, id: record.id });
     } catch (e) {
       console.error('Error recording message:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -2087,7 +2089,7 @@ Write only the reply text, no preamble or explanation.`;
       });
     } catch (e) {
       console.error('Error checking messages:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -2117,7 +2119,7 @@ Write only the reply text, no preamble or explanation.`;
       res.json({ messages });
     } catch (e) {
       console.error('Error getting recent messages:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 

@@ -2,6 +2,8 @@ const path = require('path');
 const fs = require('fs').promises;
 const { WORKSPACE_ROOT, OPENAI_BASE_URL, safePath, scheduleCommitAndPush } = require('../lib/shared');
 const { getOpenAiApiKey } = require('../lib/secrets');
+const { requireAuth, sanitizeError } = require('../middleware/security');
+const { rateLimiters } = require('../middleware/rateLimit');
 
 // Excalidraw directories (computed lazily since WORKSPACE_ROOT may not be set at load time)
 function getExcalidrawDir() { return path.join(WORKSPACE_ROOT, '.excalidraw'); }
@@ -119,12 +121,12 @@ module.exports = function(app) {
         res.json({ libraryItems: [] });
       } else {
         console.error('Error loading library:', e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: sanitizeError(e) });
       }
     }
   });
 
-  app.post('/api/excalidraw/library', async (req, res) => {
+  app.post('/api/excalidraw/library', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       await ensureExcalidrawDir();
       const { libraryItems } = req.body;
@@ -135,7 +137,7 @@ module.exports = function(app) {
       res.json({ ok: true, count: libraryItems.length });
     } catch (e) {
       console.error('Error saving library:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -167,7 +169,7 @@ module.exports = function(app) {
     }
   });
 
-  app.post('/api/excalidraw/save', async (req, res) => {
+  app.post('/api/excalidraw/save', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       await ensureExcalidrawDir();
       const { name, elements, appState } = req.body;
@@ -181,7 +183,7 @@ module.exports = function(app) {
     }
   });
 
-  app.delete('/api/excalidraw/delete', async (req, res) => {
+  app.delete('/api/excalidraw/delete', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       const name = req.query.name;
       if (!name) return res.status(400).json({ error: 'Name required' });
@@ -190,13 +192,13 @@ module.exports = function(app) {
       await fs.unlink(filePath);
       res.json({ success: true });
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // --- Text-to-diagram: Generate Mermaid syntax from natural language ---
 
-  app.post('/api/excalidraw/text-to-diagram', async (req, res) => {
+  app.post('/api/excalidraw/text-to-diagram', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     try {
       const openaiApiKey = getOpenAiApiKey();
       if (!openaiApiKey) {
@@ -273,13 +275,13 @@ Think: What are the 3-5 most important things to understand? Make those clear.`;
       res.json({ mermaid });
     } catch (e) {
       console.error('Text-to-diagram error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // --- Bet-to-diagram: Generate Mermaid syntax from bet documentation ---
 
-  app.post('/api/excalidraw/bet-to-diagram', async (req, res) => {
+  app.post('/api/excalidraw/bet-to-diagram', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     try {
       const openaiApiKey = getOpenAiApiKey();
       if (!openaiApiKey) {
@@ -371,13 +373,13 @@ Think: What are the 3-5 most important things to understand? Make those clear.`;
       res.json({ mermaid });
     } catch (e) {
       console.error('Bet-to-diagram error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // --- Wireframe to Code: Generate HTML + CSS from canvas image ---
 
-  app.post('/api/excalidraw/wireframe-to-code', async (req, res) => {
+  app.post('/api/excalidraw/wireframe-to-code', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     try {
       const openaiApiKey = getOpenAiApiKey();
       if (!openaiApiKey) {
@@ -536,13 +538,13 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations.`;
       res.end();
     } catch (e) {
       console.error('Wireframe-to-code error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // --- Wireframe to Code: Refine generated HTML via follow-up prompt ---
 
-  app.post('/api/excalidraw/wireframe-to-code/refine', async (req, res) => {
+  app.post('/api/excalidraw/wireframe-to-code/refine', requireAuth, rateLimiters.aiGeneration, async (req, res) => {
     try {
       const openaiApiKey = getOpenAiApiKey();
       if (!openaiApiKey) {
@@ -626,14 +628,14 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
       res.json({ html: parsed.html });
     } catch (e) {
       console.error('Wireframe refine error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // --- Shared diagrams ---
 
   // Share a diagram - save to workspace and commit
-  app.post('/api/diagrams', async (req, res) => {
+  app.post('/api/diagrams', requireAuth, rateLimiters.fileOps, async (req, res) => {
     try {
       await ensureSharedDiagramsDir();
       const { name, elements, appState, files } = req.body;
@@ -651,7 +653,7 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
         appState: appState || {},
         files: files || {},
         createdAt: new Date().toISOString(),
-        createdBy: req.query.user || req.headers['x-pm-user'] || 'anonymous'
+        createdBy: req.user || 'anonymous'
       };
 
       const filePath = path.join(getSharedDiagramsDir(), `${id}.excalidraw`);
@@ -663,7 +665,7 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
       res.json({ id, url: `/diagrams?id=${id}` });
     } catch (e) {
       console.error('Failed to save shared diagram:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -680,7 +682,7 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
       if (e.code === 'ENOENT') {
         return res.status(404).json({ error: 'Diagram not found' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
@@ -712,7 +714,7 @@ IMPORTANT: Output ONLY the JSON object. No markdown fences, no explanations. Ret
       diagrams.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       res.json({ diagrams });
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 

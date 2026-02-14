@@ -38,6 +38,9 @@ const setupOkrRoutes = require('./routes/okrs');
 const setupTerminal = require('./routes/terminal');
 const { registerRoutes: registerWrappedRoutes } = require('./routes/wrapped');
 
+// Shared security middleware
+const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
+
 // ============================================
 // Express app setup
 // ============================================
@@ -64,8 +67,13 @@ const corsOptions = {
       return callback(null, true);
     }
 
-    // Also allow any *.spotify.net subdomain
-    if (origin.endsWith('.spotify.net')) {
+    // Allow specific *.spotify.net subdomains (not wildcard)
+    const allowedSpotifySubdomains = [
+      'https://snow.spotify.net',
+      'https://backstage.spotify.net',
+      'https://groove.spotify.net',
+    ];
+    if (allowedSpotifySubdomains.some(d => origin === d || origin.startsWith(d + '/'))) {
       return callback(null, true);
     }
 
@@ -80,17 +88,8 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 
-// --- Security: Username validation ---
-function sanitizeUsername(input) {
-  if (!input) return null;
-  if (typeof input !== 'string') return null;
-  // Allow alphanumeric, underscore, hyphen, dot, @ (email format), max 256 chars
-  return input.match(/^[a-zA-Z0-9._@-]{1,256}$/) ? input : null;
-}
-
 // --- Security: Authentication middleware ---
 const PM_OS_TOKEN = process.env.PM_OS_TOKEN;
-const isDev = process.env.NODE_ENV !== 'production';
 
 function authenticateUser(req, res, next) {
   // Extract bearer token
@@ -102,8 +101,8 @@ function authenticateUser(req, res, next) {
     }
   }
 
-  // Extract and validate username from header or query param
-  const rawUser = req.query.user || req.headers['x-pm-user'];
+  // Extract and validate username from header, query param, or body
+  const rawUser = req.query.user || req.headers['x-pm-user'] || req.body?.user;
   req.user = sanitizeUsername(rawUser) || null;
 
   // In development / Electron mode, allow unauthenticated access
@@ -114,32 +113,8 @@ function authenticateUser(req, res, next) {
   next();
 }
 
-// Require authentication for sensitive endpoints
-function requireAuth(req, res, next) {
-  if (!req.authenticated) {
-    return res.status(401).json({ error: 'Authentication required' });
-  }
-  next();
-}
-
 // Apply authentication middleware to all API routes
 app.use('/api', authenticateUser);
-
-// --- Security: Error sanitization ---
-function sanitizeError(error) {
-  const message = error.message || 'Internal server error';
-  // In production, strip internal details
-  if (!isDev) {
-    // Remove file system paths
-    const cleaned = message
-      .replace(/\/[^\s:]+\.(js|ts|json|mjs)/g, '[path]')
-      .replace(/at\s+.+\(.+\)/g, '')
-      .replace(/Error:\s*/g, '');
-    // Truncate long error messages
-    return cleaned.length > 200 ? cleaned.slice(0, 200) + '...' : cleaned;
-  }
-  return message;
-}
 
 // Analytics middleware - track API response times
 app.use((req, res, next) => {
@@ -155,7 +130,7 @@ app.use((req, res, next) => {
     if (!req.path.startsWith('/api/')) return;
 
     const duration = Date.now() - startTime;
-    const user = req.query.user || req.headers['x-pm-user'] || 'anonymous';
+    const user = req.user || 'anonymous';
 
     // Skip excluded users
     if (isExcludedAnalyticsUser(user)) return;
@@ -335,6 +310,14 @@ registerWrappedRoutes(app);
 // Action Queue routes (approval queue, triggers, SSE events)
 const setupActionQueueRoutes = require('./routes/action-queue');
 setupActionQueueRoutes(app, { broadcast, getServerState });
+
+// ============================================
+// Global error handler (must be after all routes)
+// ============================================
+app.use((err, req, res, _next) => {
+  console.error('Unhandled error:', err);
+  res.status(err.status || 500).json({ error: sanitizeError(err) });
+});
 
 // ============================================
 // File watcher for live updates

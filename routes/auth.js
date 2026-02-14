@@ -13,6 +13,8 @@ const {
   loadJiraToken, saveJiraToken, deleteJiraToken,
   withTimeout
 } = require('../lib/secrets');
+const { requireAuth, sanitizeError } = require('../middleware/security');
+const { rateLimiters } = require('../middleware/rateLimit');
 
 module.exports = function(app) {
 
@@ -44,7 +46,7 @@ module.exports = function(app) {
       });
     }
 
-    const username = req.query.user;
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -133,7 +135,7 @@ module.exports = function(app) {
   });
 
   app.get('/api/auth/google/status', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
     if (!username) {
       return res.json({ authenticated: false });
     }
@@ -141,8 +143,8 @@ module.exports = function(app) {
     res.json({ authenticated: !!client });
   });
 
-  app.post('/api/auth/google/logout', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+  app.post('/api/auth/google/logout', requireAuth, rateLimiters.fileOps, async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -157,7 +159,7 @@ module.exports = function(app) {
   const CALENDAR_CACHE_TTL = 60000; // 60 seconds
 
   app.get('/api/calendar/today', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -226,13 +228,13 @@ module.exports = function(app) {
         await clearTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Calendar week API
   app.get('/api/calendar/week', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -283,13 +285,13 @@ module.exports = function(app) {
         await clearTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Calendar freebusy API - query availability for multiple attendees
-  app.post('/api/calendar/freebusy', express.json(), async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+  app.post('/api/calendar/freebusy', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -336,13 +338,13 @@ module.exports = function(app) {
         await clearTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Calendar events in time range with meeting type classification
-  app.post('/api/calendar/events-in-range', express.json(), async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+  app.post('/api/calendar/events-in-range', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -422,13 +424,13 @@ module.exports = function(app) {
         await clearTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Create calendar event
-  app.post('/api/calendar/events', express.json(), async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+  app.post('/api/calendar/events', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -488,13 +490,13 @@ module.exports = function(app) {
         await clearTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // Find available slots for multiple attendees
-  app.post('/api/calendar/find-slots', express.json(), async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'];
+  app.post('/api/calendar/find-slots', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -612,14 +614,14 @@ module.exports = function(app) {
         await clearTokens(username);
         return res.status(401).json({ error: 'Token expired' });
       }
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: sanitizeError(e) });
     }
   });
 
   // ── Jira token management ─────────────────────────────────────────
 
   app.get('/api/jira/status', async (req, res) => {
-    const username = req.query.user;
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -631,7 +633,7 @@ module.exports = function(app) {
     });
   });
 
-  app.post('/api/jira/token', express.json(), async (req, res) => {
+  app.post('/api/jira/token', requireAuth, rateLimiters.externalApi, express.json(), async (req, res) => {
     const { user, email, token } = req.body;
     if (!user || !token) {
       return res.status(400).json({ error: 'User and token required' });
@@ -691,8 +693,8 @@ module.exports = function(app) {
     }
   });
 
-  app.post('/api/jira/logout', async (req, res) => {
-    const username = req.query.user;
+  app.post('/api/jira/logout', requireAuth, rateLimiters.fileOps, async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -721,7 +723,7 @@ module.exports = function(app) {
       });
     }
 
-    const username = req.query.user;
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
@@ -789,7 +791,7 @@ module.exports = function(app) {
 
   app.get('/api/auth/slack/status', async (req, res) => {
     try {
-      const username = req.query.user || req.headers['x-pm-user'];
+      const username = req.user;
 
       let { slackUserToken, slackClientId, slackClientSecret } = getSlackSecrets();
 
@@ -842,8 +844,8 @@ module.exports = function(app) {
   });
 
   // Switch Slack auth mode
-  app.post('/api/auth/slack/mode', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+  app.post('/api/auth/slack/mode', requireAuth, rateLimiters.fileOps, async (req, res) => {
+    const username = req.user;
     const { mode } = req.body;
 
     if (!username) {
@@ -875,8 +877,8 @@ module.exports = function(app) {
     res.json({ success: true, mode });
   });
 
-  app.post('/api/auth/slack/logout', async (req, res) => {
-    const username = req.query.user || req.headers['x-pm-user'] || req.body.user;
+  app.post('/api/auth/slack/logout', requireAuth, rateLimiters.fileOps, async (req, res) => {
+    const username = req.user;
     if (!username) {
       return res.status(400).json({ error: 'Username required' });
     }
