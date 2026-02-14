@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, memo } from 'react'
-import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target, RefreshCw, Trophy, Slack } from 'lucide-react'
+import { Lightbulb, AlertTriangle, CheckCircle, Clock, PauseCircle, GripVertical, User, Filter, Target, RefreshCw, Trophy, Slack, Inbox } from 'lucide-react'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -159,7 +159,7 @@ const SortableBetCard = memo(function SortableBetCard({ bet, onNavigate, current
   )
 })
 
-function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode }) {
+function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode, actionCount = 0 }) {
   const [bets, setBets] = useState([])
   const [recentWins, setRecentWins] = useState([])
   const [tasks, setTasks] = useState({ inProgress: 0, upNext: 0, blocked: 0, done: 0, inProgressTasks: [] })
@@ -364,6 +364,12 @@ function Dashboard({ structure, onNavigate, refreshKey, currentUser, demoMode })
         <h2>Dashboard</h2>
       </header>
       <div className="content-body">
+        {actionCount > 0 && (
+          <div className="dashboard-action-banner" onClick={() => onNavigate('/actions')}>
+            <Inbox size={16} />
+            <span>{actionCount} action{actionCount !== 1 ? 's' : ''} waiting for your review</span>
+          </div>
+        )}
         <div className="dashboard">
           {/* Stats Row */}
           <div className="dashboard-row">
