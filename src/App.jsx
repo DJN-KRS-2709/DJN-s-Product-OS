@@ -21,6 +21,7 @@ const UpdatesPage = lazy(() => import('./components/UpdatesPage'))
 const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
+const VoiceOverlay = lazy(() => import('./components/VoiceOverlay'))
 const ActionQueue = lazy(() => import('./components/ActionQueue'))
 
 // Loading fallback component
@@ -120,12 +121,18 @@ function App() {
     setShowTour(false)
   }, [])
 
+  const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false)
+
   const toggleTerminal = useCallback(() => {
     setTerminalOpen(prev => !prev)
   }, [])
 
   const openTerminal = useCallback(() => {
     setTerminalOpen(true)
+  }, [])
+
+  const toggleVoiceOverlay = useCallback(() => {
+    setVoiceOverlayOpen(prev => !prev)
   }, [])
 
   useEffect(() => {
@@ -202,18 +209,22 @@ function App() {
     }
   }, [])
 
-  // Keyboard shortcut for terminal toggle (Ctrl+`)
+  // Keyboard shortcuts for terminal (Ctrl+`) and voice overlay (Ctrl+Shift+V)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.ctrlKey && e.key === '`') {
         e.preventDefault()
         toggleTerminal()
       }
+      if (e.ctrlKey && e.shiftKey && e.key === 'V') {
+        e.preventDefault()
+        toggleVoiceOverlay()
+      }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [toggleTerminal])
+  }, [toggleTerminal, toggleVoiceOverlay])
 
   // Add 'electron' class to body when running in Electron (for traffic light spacing)
   useEffect(() => {
@@ -276,6 +287,8 @@ function App() {
         onNavigate={navigate}
         terminalOpen={terminalOpen}
         onToggleTerminal={toggleTerminal}
+        voiceOverlayOpen={voiceOverlayOpen}
+        onToggleVoiceOverlay={toggleVoiceOverlay}
         currentUser={currentUser}
         currentUserData={currentUserData}
         onLogout={handleLogout}
@@ -293,8 +306,8 @@ function App() {
               <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
               <Route path="/actions" element={<ActionQueue currentUser={currentUser} />} />
               <Route path="/updates" element={<UpdatesPage currentUser={currentUser} demoMode={showTour} />} />
-              <Route path="/settings" element={<SettingsPage currentUser={currentUser} />} />
-              <Route path="/settings/:tab" element={<SettingsPage currentUser={currentUser} />} />
+              <Route path="/settings" element={<SettingsPage currentUser={currentUser} refreshKey={refreshKey} demoMode={showTour} />} />
+              <Route path="/settings/:tab" element={<SettingsPage currentUser={currentUser} refreshKey={refreshKey} demoMode={showTour} />} />
               <Route path="/draw" element={<ExcalidrawPage />} />
               <Route path="/diagrams" element={<ExcalidrawPage />} />
               <Route path="/strategy/:file" element={<DocumentViewer basePath="/00_strategy" refreshKey={refreshKey} />} />
@@ -308,6 +321,17 @@ function App() {
       </main>
       <Suspense fallback={null}>
         <TerminalPanel isOpen={terminalOpen} onClose={toggleTerminal} onRequestOpen={openTerminal} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <VoiceOverlay
+          isOpen={voiceOverlayOpen}
+          onClose={() => setVoiceOverlayOpen(false)}
+          onNavigate={navigate}
+          onToggleTerminal={toggleTerminal}
+          onOpenTerminal={openTerminal}
+          structure={structure}
+          currentUser={currentUser}
+        />
       </Suspense>
       {showTour && <OnboardingTour onComplete={completeTour} openTerminal={openTerminal} closeTerminal={() => setTerminalOpen(false)} />}
     </div>

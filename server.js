@@ -42,6 +42,9 @@ const { registerRoutes: registerWrappedRoutes } = require('./routes/wrapped');
 // Shared security middleware
 const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
 
+// Shared security middleware
+const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
+
 // ============================================
 // Express app setup
 // ============================================
@@ -316,6 +319,10 @@ setupExcalidrawRoutes(app);
 // OKR routes
 setupOkrRoutes(app);
 
+// Chronicle routes (timeline)
+const setupChronicleRoutes = require('./routes/chronicle');
+const { invalidateChronicleCache } = setupChronicleRoutes(app, { broadcast, getServerState });
+
 // Integration routes (Slack messaging, Groove, Jira reports, users, messages)
 registerIntegrationRoutes(app);
 
@@ -325,6 +332,14 @@ registerWrappedRoutes(app);
 // Action Queue routes (approval queue, triggers, SSE events)
 const setupActionQueueRoutes = require('./routes/action-queue');
 setupActionQueueRoutes(app, { broadcast, getServerState });
+
+// ============================================
+// Global error handler (must be after all routes)
+// ============================================
+app.use((err, req, res, _next) => {
+  console.error('Unhandled error:', err);
+  res.status(err.status || 500).json({ error: sanitizeError(err) });
+});
 
 // ============================================
 // Global error handler (must be after all routes)
@@ -363,8 +378,9 @@ if (WORKSPACE_ROOT) {
 
   let fileChangeTimeout = null;
   watcher.on('all', (event, filePath) => {
-    // Invalidate structure cache on file changes
+    // Invalidate caches on file changes
     invalidateStructureCache();
+    invalidateChronicleCache();
 
     // Debounce rapid changes
     if (fileChangeTimeout) clearTimeout(fileChangeTimeout);
