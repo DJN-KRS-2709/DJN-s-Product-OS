@@ -12833,9 +12833,6 @@ button.goal-card-count {
   }
 }
 
-  }
-}
-
 /* ============================================
    Chronicle Page — Interactive Timeline
    ============================================ */
@@ -13649,5 +13646,356 @@ button.goal-card-count {
 
   .chronicle-heatmap-col {
     gap: 2px;
+  }
+}
+
+/* ============================================
+   Contradictions Page
+   ============================================ */
+
+.contradictions-page {
+  max-width: 900px;
+}
+
+/* Scan progress */
+.scan-progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--accent-blue);
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
+.scan-progress-indicator {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--accent-blue);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  flex-shrink: 0;
+}
+
+.scan-progress-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Stats bar */
+.contradiction-stats-bar {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.contradiction-stat {
+  flex: 1;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.contradiction-stat .stat-number {
+  display: block;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.contradiction-stat .stat-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+}
+
+.contradiction-stat.high .stat-number { color: var(--accent-red); }
+.contradiction-stat.medium .stat-number { color: var(--accent-amber); }
+.contradiction-stat.low .stat-number { color: var(--accent-yellow); }
+
+/* Filter bar */
+.contradiction-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.contradiction-filters .filter-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.contradiction-filters select {
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* Last scan time */
+.last-scan-time {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Spinning animation for scan button */
+.spinning {
+  animation: spin 1s linear infinite;
+}
+
+/* Contradiction cards */
+.contradiction-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.contradiction-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 16px;
+  border-left: 4px solid var(--border-color);
+}
+
+.contradiction-card.severity-high {
+  border-left-color: var(--accent-red);
+}
+
+.contradiction-card.severity-medium {
+  border-left-color: var(--accent-amber);
+}
+
+.contradiction-card.severity-low {
+  border-left-color: var(--accent-yellow);
+}
+
+.contradiction-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.contradiction-badges {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.type-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.type-badge.hard_contradiction { background: rgba(207, 34, 46, 0.1); color: var(--accent-red); }
+.type-badge.assumption_drift { background: rgba(207, 106, 0, 0.1); color: var(--accent-amber); }
+.type-badge.silent_reversal { background: rgba(130, 80, 223, 0.1); color: var(--accent-purple); }
+.type-badge.metric_inconsistency { background: rgba(9, 105, 218, 0.1); color: var(--accent-blue); }
+.type-badge.stale_commitment { background: rgba(191, 135, 0, 0.1); color: var(--accent-yellow); }
+.type-badge.narrative_conflict { background: rgba(232, 89, 12, 0.1); color: var(--accent-warm); }
+
+.severity-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.severity-badge.high { background: rgba(207, 34, 46, 0.1); color: var(--accent-red); }
+.severity-badge.medium { background: rgba(207, 106, 0, 0.1); color: var(--accent-amber); }
+.severity-badge.low { background: rgba(191, 135, 0, 0.1); color: var(--accent-yellow); }
+
+.cross-bet-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: rgba(130, 80, 223, 0.1);
+  color: var(--accent-purple);
+}
+
+.contradiction-domain {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.contradiction-explanation {
+  font-size: 14px;
+  color: var(--text-primary);
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+/* Source excerpts - side by side */
+.contradiction-sources {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.source-excerpt {
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  padding: 10px;
+}
+
+.source-file {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  font-family: monospace;
+}
+
+.source-excerpt blockquote {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-style: italic;
+}
+
+.source-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  padding-top: 20px;
+}
+
+.contradiction-action {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+}
+
+.contradiction-action strong {
+  color: var(--text-primary);
+}
+
+/* Action buttons */
+.contradiction-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.btn.small {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  gap: 4px;
+}
+
+/* Resolve inline form */
+.resolve-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+.resolve-inline input {
+  flex: 1;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.resolve-inline input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.15);
+}
+
+/* Resolution / snoozed notes */
+.contradiction-resolution,
+.contradiction-snoozed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+}
+
+.contradiction-resolution { color: var(--accent-green); }
+.contradiction-snoozed { color: var(--accent-yellow); }
+
+.contradiction-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 8px;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .contradiction-stats-bar {
+    flex-wrap: wrap;
+  }
+
+  .contradiction-stat {
+    min-width: calc(50% - 8px);
+  }
+
+  .contradiction-sources {
+    grid-template-columns: 1fr;
+  }
+
+  .source-divider {
+    padding: 4px 0;
+    transform: rotate(90deg);
+  }
+
+  .contradiction-actions {
+    flex-wrap: wrap;
+  }
+
+  .resolve-inline {
+    flex-wrap: wrap;
+  }
+
+  .resolve-inline input {
+    width: 100%;
   }
 }

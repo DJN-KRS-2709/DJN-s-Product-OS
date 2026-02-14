@@ -38,6 +38,7 @@ const setupExcalidrawRoutes = require('./routes/excalidraw');
 const setupOkrRoutes = require('./routes/okrs');
 const setupTerminal = require('./routes/terminal');
 const { registerRoutes: registerWrappedRoutes } = require('./routes/wrapped');
+const setupContradictionRoutes = require('./routes/contradictions');
 
 // Shared security middleware
 const { sanitizeUsername, sanitizeError, isDev } = require('./middleware/security');
@@ -329,6 +330,10 @@ registerWrappedRoutes(app);
 // Action Queue routes (approval queue, triggers, SSE events)
 const setupActionQueueRoutes = require('./routes/action-queue');
 setupActionQueueRoutes(app, { broadcast, getServerState });
+
+// Contradiction detection routes (uses action queue for inbox integration)
+const actionQueue = require('./lib/action-queue');
+setupContradictionRoutes(app, { broadcast, actionQueue });
 
 // ============================================
 // Global error handler (must be after all routes)

@@ -1010,46 +1010,6 @@ module.exports = function(app, { broadcast, getServerState }) {
     }
   });
 
-  // --- Get contradictions ---
-  app.get('/api/contradictions', async (req, res) => {
-    try {
-      const contradictions = { detected: [], resolved: [] };
-      const domainsPath = path.join(WORKSPACE_ROOT, 'domains');
-      const domains = await fs.readdir(domainsPath);
-
-      for (const domain of domains) {
-        const detectedPath = path.join(domainsPath, domain, '09_contradictions', 'detected.md');
-        const resolvedPath = path.join(domainsPath, domain, '09_contradictions', 'resolved.md');
-
-        try {
-          const detected = await fs.readFile(detectedPath, 'utf-8');
-          const hasDetectedEntries = detected.includes('## ') ||
-            (detected.trim() &&
-             !detected.trim().startsWith('# Detected Contradictions') &&
-             !detected.includes('Contradictions detected in documents'));
-          if (hasDetectedEntries) {
-            contradictions.detected.push({ domain, content: detected });
-          }
-        } catch (e) {}
-
-        try {
-          const resolved = await fs.readFile(resolvedPath, 'utf-8');
-          const hasResolvedEntries = resolved.includes('## ') ||
-            (resolved.trim() &&
-             !resolved.trim().startsWith('# Resolved Contradictions') &&
-             !resolved.includes('Contradictions that have been addressed'));
-          if (hasResolvedEntries) {
-            contradictions.resolved.push({ domain, content: resolved });
-          }
-        } catch (e) {}
-      }
-
-      res.json(contradictions);
-    } catch (error) {
-      res.status(500).json({ error: sanitizeError(error) });
-    }
-  });
-
   // --- Get folder contents ---
   app.get('/api/folder', async (req, res) => {
     try {
