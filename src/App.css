@@ -2227,6 +2227,52 @@ a.nav-item {
   height: 100%;
 }
 
+/* Dictation button */
+.dictation-btn {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  margin-right: 4px;
+  padding: 0;
+}
+
+.dictation-btn:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.dictation-btn.listening {
+  background: #dc3545;
+  border-color: #dc3545;
+  color: #fff;
+  animation: dictation-pulse 1.5s infinite;
+}
+
+@keyframes dictation-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.5); }
+  70% { box-shadow: 0 0 0 8px rgba(220, 53, 69, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+}
+
+.dictation-error-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d29922;
+}
+
 /* Fade-in animation for content */
 @keyframes fadeIn {
   from {

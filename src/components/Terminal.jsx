@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, forwardRef, useImperativeHandle } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -6,7 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 const MAX_RECONNECT_DELAY = 30000 // 30 seconds max
 const MAX_RECONNECT_ATTEMPTS = 10 // Stop after 10 failed attempts
 
-function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
+const Terminal = forwardRef(function Terminal({ id, isVisible, startupCommand, initialPrompt }, ref) {
   const startupSentRef = useRef(false)
   const promptSentRef = useRef(false)
   const containerRef = useRef(null)
@@ -22,6 +22,14 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
   const promptTimeoutRef = useRef(null)
   const [isLoading, setIsLoading] = useState(true)
   const [connectionError, setConnectionError] = useState(null)
+
+  useImperativeHandle(ref, () => ({
+    sendInput(text) {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'input', data: text }))
+      }
+    }
+  }))
 
   // Initialize terminal and WebSocket once when first visible.
   // Uses terminalRef.current as the guard: null means needs init, set means already alive.
@@ -347,6 +355,6 @@ function Terminal({ id, isVisible, startupCommand, initialPrompt }) {
       }}
     />
   )
-}
+})
 
 export default Terminal
