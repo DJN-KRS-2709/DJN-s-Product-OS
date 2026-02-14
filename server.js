@@ -180,7 +180,7 @@ app.use((req, res, next) => {
 });
 
 // Workspace guard — return clear error for workspace-dependent endpoints
-const WORKSPACE_FREE_PATHS = ['/api/health', '/api/config', '/api/events', '/api/analytics'];
+const WORKSPACE_FREE_PATHS = ['/api/health', '/api/config', '/api/events', '/api/analytics', '/api/actions'];
 app.use('/api', (req, res, next) => {
   if (WORKSPACE_ROOT) return next();
   if (WORKSPACE_FREE_PATHS.some(p => req.baseUrl + req.path === p || (req.baseUrl + req.path).startsWith(p + '/'))) {
@@ -327,6 +327,10 @@ setupOkrRoutes(app);
 
 // Integration routes (Slack messaging, Groove, Jira reports, users, messages)
 registerIntegrationRoutes(app);
+
+// Action Queue routes (approval queue, triggers, SSE events)
+const setupActionQueueRoutes = require('./routes/action-queue');
+setupActionQueueRoutes(app, { broadcast, getServerState });
 
 // ============================================
 // File watcher for live updates
