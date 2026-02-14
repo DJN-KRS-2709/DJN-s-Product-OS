@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target, Inbox } from 'lucide-react'
+import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, MessageSquare, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target, Inbox, LogOut } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
 
@@ -27,7 +27,7 @@ const DEMO_DOMAINS = [
   }
 ]
 
-function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, currentUser, demoMode, actionCount = 0 }) {
+function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTerminal, currentUser, currentUserData, onLogout, demoMode, actionCount = 0 }) {
   const [expandedDomains, setExpandedDomains] = useState({})
   const [slackUnread, setSlackUnread] = useState(0)
 
@@ -142,8 +142,17 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         </div>
         {currentUser && (
           <div className="current-user">
-            <User size={14} />
-            <span>{currentUser}</span>
+            {currentUserData?.picture ? (
+              <img
+                src={currentUserData.picture}
+                alt={currentUser}
+                className="user-avatar-small"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <User size={14} />
+            )}
+            <span>{currentUserData?.name || currentUser}</span>
           </div>
         )}
       </div>
@@ -336,6 +345,16 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
             {isDark ? <Moon size={12} /> : <Sun size={12} />}
           </div>
         </div>
+        {onLogout && (
+          <div
+            className="nav-item logout-link"
+            onClick={onLogout}
+            title="Sign out"
+          >
+            <LogOut size={16} />
+            <span>Sign out</span>
+          </div>
+        )}
       </div>
     </aside>
   )

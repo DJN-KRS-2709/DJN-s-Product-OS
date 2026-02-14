@@ -1,5 +1,6 @@
 // Auth/OAuth and Calendar API routes
 const express = require('express');
+const crypto = require('crypto');
 const { calendar } = require('@googleapis/calendar');
 const {
   FRONTEND_URL, BACKEND_URL, GOOGLE_CLIENT_ID, REDIRECT_URI,
@@ -15,6 +16,10 @@ const {
 } = require('../lib/secrets');
 const { requireAuth, sanitizeError } = require('../middleware/security');
 const { rateLimiters } = require('../middleware/rateLimit');
+const {
+  createSession, getSession, destroySession,
+  setPendingAuth, getPendingAuth, clearPendingAuth
+} = require('../lib/sessions');
 
 module.exports = function(app) {
 
@@ -63,7 +68,125 @@ module.exports = function(app) {
   });
 
   app.get('/api/auth/google/callback', async (req, res) => {
-    const { code, error, state: username } = req.query;
+    const { code, error, state } = req.query;
+
+    // Detect SSO flow: state is JSON with { sso: true }
+    let ssoState = null;
+    if (state) {
+      try {
+        const parsed = JSON.parse(state);
+        if (parsed.sso) ssoState = parsed;
+      } catch {
+        // Not JSON — this is a Calendar OAuth flow (state = username)
+      }
+    }
+
+    // ── SSO callback ──
+    if (ssoState) {
+      if (error) {
+        return res.redirect(`${FRONTEND_URL}/?sso_error=${encodeURIComponent(error)}`);
+      }
+      if (!code) {
+        return res.redirect(`${FRONTEND_URL}/?sso_error=missing_code`);
+      }
+
+      const { nonce, electron } = ssoState;
+
+      try {
+        const oauth2Client = getOAuth2Client();
+        const { tokens } = await oauth2Client.getToken(code);
+
+        // Fetch user info from Google
+        const userInfoResponse = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+          headers: { Authorization: `Bearer ${tokens.access_token}` }
+        });
+
+        if (!userInfoResponse.ok) {
+          throw new Error('Failed to fetch user info from Google');
+        }
+
+        const userInfo = await userInfoResponse.json();
+
+        // Derive username from email (e.g., jamals@spotify.com -> jamals)
+        const email = userInfo.email || '';
+        const username = email.includes('@') ? email.split('@')[0] : email;
+
+        const userData = {
+          username,
+          email,
+          name: userInfo.name || username,
+          picture: userInfo.picture || null
+        };
+
+        const sessionId = createSession(userData);
+
+        if (electron) {
+          // Store result for Electron polling
+          setPendingAuth(nonce, {
+            createdAt: Date.now(),
+            completed: true,
+            sessionId,
+            user: userData
+          });
+
+          res.send(`
+            <!DOCTYPE html>
+            <html>
+              <head>
+                <title>Signed In!</title>
+                <style>
+                  body {
+                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                    display: flex;
+                    justify-content: center;
+                    align-items: center;
+                    height: 100vh;
+                    margin: 0;
+                    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                    color: white;
+                  }
+                  .container {
+                    text-align: center;
+                    padding: 40px;
+                    background: rgba(255,255,255,0.1);
+                    border-radius: 16px;
+                    backdrop-filter: blur(10px);
+                  }
+                  h1 { margin: 0 0 16px 0; }
+                  p { opacity: 0.9; }
+                  .checkmark { font-size: 48px; margin-bottom: 16px; }
+                </style>
+              </head>
+              <body>
+                <div class="container">
+                  <div class="checkmark">&#10003;</div>
+                  <h1>Signed in to Product OS!</h1>
+                  <p>You can close this tab and return to the app.</p>
+                </div>
+                <script>setTimeout(() => { window.close(); }, 3000);</script>
+              </body>
+            </html>
+          `);
+        } else {
+          // Web: set session cookie and redirect
+          res.cookie('pm_os_session', sessionId, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            maxAge: 24 * 60 * 60 * 1000, // 24 hours
+            path: '/'
+          });
+          res.redirect(`${FRONTEND_URL}/?sso_success=true`);
+        }
+      } catch (e) {
+        console.error('SSO callback error:', e);
+        res.redirect(`${FRONTEND_URL}/?sso_error=${encodeURIComponent(e.message)}`);
+      }
+      return;
+    }
+
+    // ── Calendar OAuth callback (existing flow) ──
+    const username = state;
 
     if (error) {
       return res.redirect(`${FRONTEND_URL}/?auth_error=${encodeURIComponent(error)}`);
@@ -82,9 +205,6 @@ module.exports = function(app) {
       const { tokens } = await oauth2Client.getToken(code);
       await saveTokens(username, tokens);
       oauth2Client.setCredentials(tokens);
-
-      // Check if request came from Electron (opened in external browser)
-      const isElectronAuth = req.headers['sec-fetch-dest'] === 'document';
 
       // Show a success page that can be closed (for external browser auth)
       res.send(`
@@ -884,6 +1004,103 @@ module.exports = function(app) {
     }
     await clearSlackTokens(username);
     cappedSet(slackAuthMode, username, 'disconnected');
+    res.json({ success: true });
+  });
+
+  // ── SSO (Google Sign-In) routes ──────────────────────────────────
+  // Reuses the registered REDIRECT_URI (/api/auth/google/callback) to avoid
+  // needing a new redirect URI in the GCP console. The callback distinguishes
+  // SSO from Calendar flows via the state parameter (JSON = SSO, plain string = Calendar).
+
+  app.get('/api/auth/sso/google', async (req, res) => {
+    const secrets = require('../lib/secrets');
+
+    // Load secret if not already loaded
+    if (!secrets.googleClientSecret) {
+      await loadGoogleClientSecret(true);
+      if (secrets.googleClientSecret) {
+        initializeOAuthClient();
+      }
+    }
+
+    if (!secrets.googleClientSecret) {
+      return res.status(500).json({
+        error: 'Google SSO not configured',
+        ssoAvailable: false
+      });
+    }
+
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const isElectron = req.query.electron === 'true';
+
+    const oauth2Client = getOAuth2Client();
+    const authUrl = oauth2Client.generateAuthUrl({
+      access_type: 'online',
+      scope: ['openid', 'email', 'profile'],
+      prompt: 'select_account',
+      state: JSON.stringify({ sso: true, nonce, electron: isElectron })
+    });
+
+    // Store pending auth entry for polling
+    if (isElectron) {
+      setPendingAuth(nonce, { createdAt: Date.now(), completed: false });
+    }
+
+    res.json({ url: authUrl, nonce });
+  });
+
+  // Electron polling endpoint
+  app.get('/api/auth/sso/poll/:nonce', (req, res) => {
+    const { nonce } = req.params;
+    const pending = getPendingAuth(nonce);
+
+    if (!pending) {
+      return res.json({ authenticated: false, error: 'Unknown nonce' });
+    }
+
+    if (!pending.completed) {
+      return res.json({ authenticated: false });
+    }
+
+    // Auth completed - return session info and clean up
+    const { sessionId, user } = pending;
+    clearPendingAuth(nonce);
+
+    res.json({ authenticated: true, sessionId, user });
+  });
+
+  // Session status check
+  app.get('/api/auth/sso/status', (req, res) => {
+    const sessionId = req.cookies?.pm_os_session || null;
+    const session = getSession(sessionId);
+
+    if (session) {
+      return res.json({
+        authenticated: true,
+        user: {
+          username: session.username,
+          email: session.email,
+          name: session.name,
+          picture: session.picture
+        }
+      });
+    }
+
+    // Check if SSO is available (Google client secret loaded)
+    const secrets = require('../lib/secrets');
+    res.json({
+      authenticated: false,
+      ssoAvailable: !!secrets.googleClientSecret
+    });
+  });
+
+  // Logout
+  app.post('/api/auth/sso/logout', (req, res) => {
+    const sessionId = req.cookies?.pm_os_session || null;
+    if (sessionId) {
+      destroySession(sessionId);
+    }
+    res.clearCookie('pm_os_session', { path: '/' });
     res.json({ success: true });
   });
 
