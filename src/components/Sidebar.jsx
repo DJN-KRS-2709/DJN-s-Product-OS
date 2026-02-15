@@ -78,6 +78,16 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
     localStorage.setItem('theme', isDark ? 'dark' : 'light')
   }, [isDark])
 
+  // Voice control for theme toggle
+  useEffect(() => {
+    const handleVoiceTheme = (event) => {
+      const { mode } = event.detail
+      setIsDark(mode === 'dark')
+    }
+    window.addEventListener('voice-theme', handleVoiceTheme)
+    return () => window.removeEventListener('voice-theme', handleVoiceTheme)
+  }, [])
+
   // Request notification permission on mount
   useEffect(() => {
     if ('Notification' in window && Notification.permission === 'default') {

@@ -216,12 +216,23 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       addTerminal('Voice', 'claude', prompt)
     }
 
+    const handleTerminalMaximize = () => {
+      setIsMaximized(true)
+    }
+
+    const handleTerminalNewTab = () => {
+      onRequestOpen?.()
+      addTerminal()
+    }
+
     window.addEventListener('open-claude-task', handleOpenClaudeTask)
     window.addEventListener('open-claude-meeting', handleOpenClaudeMeeting)
     window.addEventListener('open-claude-slack', handleOpenClaudeSlack)
     window.addEventListener('open-claude-initiative', handleOpenClaudeInitiative)
     window.addEventListener('terminal-send-input', handleTerminalSendInput)
     window.addEventListener('open-claude-voice', handleOpenClaudeVoice)
+    window.addEventListener('terminal-maximize', handleTerminalMaximize)
+    window.addEventListener('terminal-new-tab', handleTerminalNewTab)
     return () => {
       window.removeEventListener('open-claude-task', handleOpenClaudeTask)
       window.removeEventListener('open-claude-meeting', handleOpenClaudeMeeting)
@@ -229,6 +240,8 @@ function TerminalPanel({ isOpen, onClose, onRequestOpen }) {
       window.removeEventListener('open-claude-initiative', handleOpenClaudeInitiative)
       window.removeEventListener('terminal-send-input', handleTerminalSendInput)
       window.removeEventListener('open-claude-voice', handleOpenClaudeVoice)
+      window.removeEventListener('terminal-maximize', handleTerminalMaximize)
+      window.removeEventListener('terminal-new-tab', handleTerminalNewTab)
     }
   }, [addTerminal, activeTerminalId, onRequestOpen])
 

@@ -183,6 +183,27 @@ function TaskBoard({ refreshKey, currentUser, demoMode }) {
   })
   const [error, setError] = useState(null)
 
+  // Voice control for task board actions
+  const voiceHandlersRef = useRef({})
+  useEffect(() => {
+    const handleVoiceTasks = (event) => {
+      const { action, filter } = event.detail
+      if (action === 'filter') {
+        const newValue = filter === 'all'
+        setShowAllTasks(newValue)
+        try { localStorage.setItem('pm-os-filter-tasks', newValue ? 'true' : 'false') } catch {}
+      } else if (action === 'edit') {
+        voiceHandlersRef.current.edit?.()
+      } else if (action === 'save') {
+        voiceHandlersRef.current.save?.()
+      } else if (action === 'cancel') {
+        voiceHandlersRef.current.cancel?.()
+      }
+    }
+    window.addEventListener('voice-tasks', handleVoiceTasks)
+    return () => window.removeEventListener('voice-tasks', handleVoiceTasks)
+  }, [])
+
   // Memoize filtered tasks to avoid recalculation on every render
   const filteredTasks = useMemo(() => {
     const filterTasks = (taskList) => {
@@ -481,6 +502,9 @@ What should I focus on first?`
     setEditing(false)
     setEditContent('')
   }
+
+  // Keep voice handler refs in sync
+  voiceHandlersRef.current = { edit: handleEdit, save: handleSave, cancel: handleCancel }
 
   const columns = [
     { key: 'upNext', title: 'Up Next', icon: Clock, color: 'var(--accent-yellow)' },

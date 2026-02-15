@@ -748,10 +748,21 @@ ${tasksContext}
 Available actions (pick exactly one per response):
 
 1. "navigate" — go to an app page. Requires "path".
-2. "toggle-terminal" — ONLY use this when the user says "open terminal" or "close terminal" with NO command to type.
-3. "terminal-input" — type/run a shell command in the terminal. Requires "text". Use for shell commands like ls, git, npm, etc.
-4. "claude" — ask Claude Code to do something in the workspace. Requires "prompt". This opens the terminal and sends the prompt to the Claude Code CLI, which has full access to the workspace, CLAUDE.md, and all project files. Use this for ANY deep question about workspace content, bets, domains, tasks, analysis, writing, or anything that benefits from reading actual files.
-5. "none" — just reply with text, no UI action. Use for simple factual answers you can give from the context above.
+2. "open-terminal" — opens the terminal panel (never closes it). Use when user says "open terminal".
+3. "close-terminal" — closes the terminal panel. Use when user says "close terminal" or "hide terminal".
+4. "maximize-terminal" — opens the terminal AND makes it full screen. Use when user says "full screen terminal", "maximize terminal", "make terminal bigger", etc.
+5. "terminal-input" — type/run a shell command in the terminal. Requires "text". Use for shell commands like ls, git, npm, etc.
+6. "new-terminal" — open a new terminal tab. Use when user says "new terminal", "add terminal tab", "another terminal".
+7. "claude" — ask Claude Code to do something in the workspace. Requires "prompt". This opens the terminal and sends the prompt to the Claude Code CLI, which has full access to the workspace, CLAUDE.md, and all project files. Use this for ANY deep question about workspace content, bets, domains, tasks, analysis, writing, or anything that benefits from reading actual files.
+8. "calendar-prev" — go to the previous week on the calendar page.
+9. "calendar-next" — go to the next week on the calendar page.
+10. "calendar-today" — go back to the current week on the calendar page.
+11. "tasks-filter" — toggle task board filter. Requires "filter" field: "mine" (show my tasks only) or "all" (show all tasks).
+12. "tasks-edit" — enter edit mode on the task board.
+13. "tasks-save" — save the current task edits.
+14. "tasks-cancel" — cancel task editing without saving.
+15. "theme" — switch the app theme. Requires "mode" field: "dark" or "light".
+16. "none" — just reply with text, no UI action. Use for simple factual answers you can give from the context above.
 
 CHOOSING BETWEEN ACTIONS:
 - Simple navigation ("go to tasks") → "navigate"
@@ -759,10 +770,15 @@ CHOOSING BETWEEN ACTIONS:
 - Deep workspace questions ("tell me about the self-serve adjustments bet", "what's the status of pattern validation", "summarize my active bets", "draft an update for adjustments", "help me with X") → "claude"
 - Anything requiring reading files, analysis, writing, or actions the user says "let's do" or "take action on" → "claude"
 - Simple factual answers from the context above (listing domain names, current page) → "none"
+- Calendar week navigation ("next week", "previous week", "go to today") → "calendar-prev"/"calendar-next"/"calendar-today"
+- Task filtering ("show my tasks", "show all tasks") → "tasks-filter"
+- Task editing ("edit tasks", "save tasks", "cancel") → "tasks-edit"/"tasks-save"/"tasks-cancel"
+- Terminal tabs ("new terminal", "add tab") → "new-terminal"
+- Theme switching ("dark mode", "light mode", "switch theme") → "theme"
 
 When in doubt between "none" and "claude", prefer "claude" — it gives a much better answer.
 
-IMPORTANT: When the user says "type X in the terminal", "run X in terminal", "write X in the terminal", or "in the terminal type/run/write X", you MUST use "terminal-input" with the text they want typed. NEVER use "toggle-terminal" when the user wants to type something.
+IMPORTANT: When the user says "type X in the terminal", "run X in terminal", "write X in the terminal", or "in the terminal type/run/write X", you MUST use "terminal-input" with the text they want typed. NEVER use "open-terminal" when the user wants to type something.
 
 The user's speech is transcribed and may contain recognition errors. Common corrections:
 - "get status" or "get stats" → "git status"
@@ -785,9 +801,22 @@ Correct these based on context.
 
 You MUST respond with valid JSON in this exact format (one of these):
 {"action": {"type": "navigate", "path": "/tasks"}, "reply": "Opening your task board."}
-{"action": {"type": "toggle-terminal"}, "reply": "Opening the terminal."}
+{"action": {"type": "open-terminal"}, "reply": "Opening the terminal."}
+{"action": {"type": "close-terminal"}, "reply": "Closing the terminal."}
+{"action": {"type": "maximize-terminal"}, "reply": "Opening terminal in full screen."}
+{"action": {"type": "new-terminal"}, "reply": "Opening a new terminal tab."}
 {"action": {"type": "terminal-input", "text": "git status"}, "reply": "Running git status."}
 {"action": {"type": "claude", "prompt": "Summarize the current status of the self-serve adjustments bet"}, "reply": "Let me look into that for you."}
+{"action": {"type": "calendar-prev"}, "reply": "Going to last week."}
+{"action": {"type": "calendar-next"}, "reply": "Going to next week."}
+{"action": {"type": "calendar-today"}, "reply": "Jumping to this week."}
+{"action": {"type": "tasks-filter", "filter": "mine"}, "reply": "Showing your tasks."}
+{"action": {"type": "tasks-filter", "filter": "all"}, "reply": "Showing all tasks."}
+{"action": {"type": "tasks-edit"}, "reply": "Entering edit mode."}
+{"action": {"type": "tasks-save"}, "reply": "Saving your changes."}
+{"action": {"type": "tasks-cancel"}, "reply": "Cancelled editing."}
+{"action": {"type": "theme", "mode": "dark"}, "reply": "Switching to dark mode."}
+{"action": {"type": "theme", "mode": "light"}, "reply": "Switching to light mode."}
 {"action": {"type": "none"}, "reply": "Your answer here."}
 
 Rules:
