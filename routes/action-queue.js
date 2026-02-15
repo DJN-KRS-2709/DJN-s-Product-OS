@@ -180,7 +180,8 @@ module.exports = function setupActionQueueRoutes(app, { broadcast }) {
       }
 
       const user = req.query.user || req.headers['x-pm-user'];
-      const actions = await trigger.run(queue, { user });
+      const options = { ...req.query, ...(req.body || {}), user };
+      const actions = await trigger.run(queue, options);
 
       res.json({
         trigger: triggerName,

@@ -1,8 +1,15 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
-import { Inbox, RefreshCw, Filter, ChevronDown, ChevronRight, Check, X, History } from 'lucide-react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { Inbox, RefreshCw, ChevronDown, ChevronRight, Check, X, History, Play } from 'lucide-react'
 import ActionCard from './ActionCard'
 
 const FILTER_OPTIONS = ['all', 'pending', 'executed', 'dismissed', 'expired']
+
+const TRIGGERS = [
+  { name: 'stale_bets', label: 'Stale Bets' },
+  { name: 'upcoming_meetings', label: 'Meeting Prep' },
+  { name: 'status_drift', label: 'Status Drift' },
+  { name: 'weekly_digest', label: 'Weekly Digest' }
+]
 
 export default function ActionQueue({ currentUser }) {
   const [actions, setActions] = useState([])
@@ -117,11 +124,42 @@ export default function ActionQueue({ currentUser }) {
     }
   }, [fetchActions, fetchStats])
 
-  const handleTrigger = useCallback(async () => {
+  const [triggerMenuOpen, setTriggerMenuOpen] = useState(false)
+  const triggerMenuRef = useRef(null)
+
+  // Close trigger menu on outside click
+  useEffect(() => {
+    if (!triggerMenuOpen) return
+    const handleClick = (e) => {
+      if (triggerMenuRef.current && !triggerMenuRef.current.contains(e.target)) {
+        setTriggerMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [triggerMenuOpen])
+
+  const runTrigger = useCallback(async (triggerName) => {
     setTriggerLoading(true)
+    setTriggerMenuOpen(false)
     try {
       const params = currentUser ? `?user=${encodeURIComponent(currentUser)}` : ''
-      await fetch(`/api/actions/trigger/stale_bets${params}`, { method: 'POST' })
+      await fetch(`/api/actions/trigger/${triggerName}${params}`, { method: 'POST' })
+    } catch (err) {
+      console.error('Trigger failed:', err)
+    } finally {
+      setTriggerLoading(false)
+    }
+  }, [currentUser])
+
+  const runAllTriggers = useCallback(async () => {
+    setTriggerLoading(true)
+    setTriggerMenuOpen(false)
+    try {
+      const params = currentUser ? `?user=${encodeURIComponent(currentUser)}` : ''
+      for (const trigger of TRIGGERS) {
+        await fetch(`/api/actions/trigger/${trigger.name}${params}`, { method: 'POST' })
+      }
     } catch (err) {
       console.error('Trigger failed:', err)
     } finally {
@@ -172,15 +210,40 @@ export default function ActionQueue({ currentUser }) {
           )}
         </div>
 
-        <div className="action-queue-controls">
-          <button
-            className="action-trigger-btn"
-            onClick={handleTrigger}
-            disabled={triggerLoading}
-          >
-            <RefreshCw size={14} className={triggerLoading ? 'spin' : ''} />
-            Check for actions
-          </button>
+        <div className="action-queue-controls" ref={triggerMenuRef}>
+          <div className="action-trigger-dropdown">
+            <button
+              className="action-trigger-btn"
+              onClick={() => setTriggerMenuOpen(!triggerMenuOpen)}
+              disabled={triggerLoading}
+            >
+              <RefreshCw size={14} className={triggerLoading ? 'spin' : ''} />
+              Check for actions
+              <ChevronDown size={12} />
+            </button>
+            {triggerMenuOpen && (
+              <div className="action-trigger-menu">
+                {TRIGGERS.map(trigger => (
+                  <button
+                    key={trigger.name}
+                    className="action-trigger-menu-item"
+                    onClick={() => runTrigger(trigger.name)}
+                  >
+                    <Play size={12} />
+                    {trigger.label}
+                  </button>
+                ))}
+                <div className="action-trigger-menu-divider" />
+                <button
+                  className="action-trigger-menu-item"
+                  onClick={runAllTriggers}
+                >
+                  <RefreshCw size={12} />
+                  Run All
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -244,7 +307,7 @@ export default function ActionQueue({ currentUser }) {
             <Inbox size={40} strokeWidth={1} />
             <p>{filter === 'pending' ? 'No pending actions' : `No ${filter} actions`}</p>
             {filter === 'pending' && (
-              <button className="action-trigger-btn" onClick={handleTrigger} disabled={triggerLoading}>
+              <button className="action-trigger-btn" onClick={runAllTriggers} disabled={triggerLoading}>
                 <RefreshCw size={14} className={triggerLoading ? 'spin' : ''} />
                 Check for actions
               </button>
