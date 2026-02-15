@@ -327,6 +327,10 @@ registerIntegrationRoutes(app);
 // Wrapped routes (periodic activity recap)
 registerWrappedRoutes(app);
 
+// Meeting prep routes (workspace context aggregation)
+const registerMeetingPrepRoutes = require('./routes/meeting-prep');
+registerMeetingPrepRoutes(app);
+
 // Action Queue routes (approval queue, triggers, SSE events)
 const setupActionQueueRoutes = require('./routes/action-queue');
 setupActionQueueRoutes(app, { broadcast, getServerState });
