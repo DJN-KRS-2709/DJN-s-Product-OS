@@ -5,6 +5,7 @@
 const path = require('path');
 const fs = require('fs').promises;
 const crypto = require('crypto');
+const matter = require('gray-matter');
 const {
   WORKSPACE_ROOT, OPENAI_BASE_URL, PM_OS_DIR, ensurePmOsDir
 } = require('../lib/shared');
@@ -103,11 +104,23 @@ async function getAllBets() {
         }
 
         if (Object.keys(betFiles).length > 0) {
+          // Extract owner from status.md
+          let owner = null;
+          if (betFiles['status.md']) {
+            try {
+              const parsed = matter(betFiles['status.md']);
+              owner = parsed.data.owner ?? betFiles['status.md'].match(/\*\*Owner:\*\*\s*(\S+)/)?.[1] ?? null;
+            } catch {
+              owner = betFiles['status.md'].match(/\*\*Owner:\*\*\s*(\S+)/)?.[1] ?? null;
+            }
+          }
+
           bets.push({
             domain,
             bet: entry,
             files: betFiles,
-            path: `domains/${domain}/${entry}`
+            path: `domains/${domain}/${entry}`,
+            owner
           });
         }
       } catch {
@@ -408,6 +421,7 @@ module.exports = function(app, { broadcast, actionQueue }) {
               status: 'active',
               domain: bet.domain,
               bet: bet.bet,
+              owner: bet.owner,
               sourceA: {
                 file: `${bet.path}/${item.sourceA?.file || ''}`,
                 excerpt: (item.sourceA?.excerpt || '').slice(0, 200)
@@ -520,6 +534,7 @@ module.exports = function(app, { broadcast, actionQueue }) {
           title: `${TYPE_LABELS[c.type] || c.type}: ${c.crossBet ? 'Cross-bet' : `${c.domain}/${c.bet}`}`,
           description: c.explanation,
           source: 'trigger:contradiction_scan',
+          user: c.owner || null,
           priority: c.severity === 'high' ? 'high' : 'normal',
           payload: {
             contradictionId: c.id,
