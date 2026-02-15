@@ -2311,6 +2311,12 @@ a.nav-item {
   padding: 10px 14px;
   border-bottom: 1px solid var(--glass-border);
   flex-shrink: 0;
+  user-select: none;
+  touch-action: none;
+}
+
+.voice-overlay-header:active {
+  cursor: grabbing;
 }
 
 .voice-overlay-title {

@@ -24,6 +24,18 @@ function CalendarPage({ refreshKey, currentUser }) {
     }
   }, [refreshKey, currentUser])
 
+  // Voice control for calendar navigation
+  useEffect(() => {
+    const handleVoiceCalendar = (event) => {
+      const { direction } = event.detail
+      if (direction === 'prev') setWeekOffset(w => w - 1)
+      else if (direction === 'next') setWeekOffset(w => w + 1)
+      else if (direction === 'today') setWeekOffset(0)
+    }
+    window.addEventListener('voice-calendar', handleVoiceCalendar)
+    return () => window.removeEventListener('voice-calendar', handleVoiceCalendar)
+  }, [])
+
   useEffect(() => {
     if (authStatus.authenticated && currentUser) {
       fetchWeekMeetings()

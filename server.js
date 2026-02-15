@@ -339,14 +339,6 @@ app.use((err, req, res, _next) => {
 });
 
 // ============================================
-// Global error handler (must be after all routes)
-// ============================================
-app.use((err, req, res, _next) => {
-  console.error('Unhandled error:', err);
-  res.status(err.status || 500).json({ error: sanitizeError(err) });
-});
-
-// ============================================
 // File watcher for live updates
 // ============================================
 
