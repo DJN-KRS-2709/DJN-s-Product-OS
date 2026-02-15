@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Calendar, Clock, Video, ExternalLink } from 'lucide-react'
+import { buildMeetingPrompt } from '../utils/meetingPrompt'
 
 // Demo meetings for onboarding tour
 const getDemoMeetings = () => {
@@ -41,6 +42,7 @@ function CalendarWidget({ refreshKey, currentUser, demoMode }) {
   const [authStatus, setAuthStatus] = useState({ authenticated: false, loading: true })
   const [meetings, setMeetings] = useState([])
   const [loadingMeetings, setLoadingMeetings] = useState(false)
+  const [preparingMeetingId, setPreparingMeetingId] = useState(null)
 
   useEffect(() => {
     if (currentUser) {
@@ -91,37 +93,37 @@ function CalendarWidget({ refreshKey, currentUser, demoMode }) {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   }
 
-  const handlePrepare = (meeting) => {
-    const startTime = new Date(meeting.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    const meetingDate = new Date(meeting.start).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
+  const handlePrepare = async (meeting) => {
+    const meetingId = meeting.id || meeting.summary
+    setPreparingMeetingId(meetingId)
 
-    const attendeesList = meeting.attendees?.length > 0
-      ? `\nAttendees: ${meeting.attendees.map(a => a.email || a.displayName || a).join(', ')}`
-      : ''
+    let context = null
+    if (!demoMode) {
+      try {
+        const params = new URLSearchParams({
+          title: meeting.summary || '',
+          attendees: (meeting.attendees || []).map(a => a.email || a.displayName || a).join(','),
+          description: (meeting.description || '').substring(0, 500)
+        })
+        const res = await fetch(`/api/meeting-prep/context?${params}`)
+        if (res.ok) {
+          context = await res.json()
+        }
+      } catch (err) {
+        console.error('Failed to fetch meeting prep context:', err)
+      }
+    }
 
-    const description = meeting.description
-      ? `\nDescription: ${meeting.description.substring(0, 500)}${meeting.description.length > 500 ? '...' : ''}`
-      : ''
+    const prompt = buildMeetingPrompt(meeting, context)
 
-    const prompt = `Help me prepare for this meeting:
-
-**${meeting.summary || 'Meeting'}**
-Date: ${meetingDate} at ${startTime}${attendeesList}${description}
-
-Please help me:
-1. Identify key topics to discuss based on the meeting title and context
-2. Suggest 2-3 questions I should ask or be prepared to answer
-3. Note any preparation I should do beforehand
-4. Draft a brief opening or agenda if this is a meeting I'm leading
-
-Consider my role as a PM in Financial Engineering at Spotify.`
-
-    window.dispatchEvent(new CustomEvent('open-claude-task', {
+    window.dispatchEvent(new CustomEvent('open-claude-meeting', {
       detail: {
-        task: { title: meeting.summary || 'Meeting Prep' },
+        meeting: { summary: meeting.summary || 'Meeting Prep' },
         prompt
       }
     }))
+
+    setPreparingMeetingId(null)
   }
 
   // Filter out meetings that have already ended and all-day events
@@ -223,8 +225,11 @@ Consider my role as a PM in Financial Engineering at Spotify.`
                     }}
                     title="Prepare for this meeting with Claude"
                     data-tour={index === 0 ? 'meeting-prepare' : undefined}
+                    disabled={preparingMeetingId === (meeting.id || meeting.summary)}
                   >
-                    <span className="action-hint">Prepare</span>
+                    <span className="action-hint">
+                      {preparingMeetingId === (meeting.id || meeting.summary) ? 'Loading...' : 'Prepare'}
+                    </span>
                   </button>
                   {meeting.hangoutLink && (
                     <a
