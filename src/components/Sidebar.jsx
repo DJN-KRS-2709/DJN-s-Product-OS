@@ -237,9 +237,9 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
           onClick={() => handleNavigate('/actions')}
         >
           <Inbox />
-          Inbox
+          Actions
           {actionCount > 0 && (
-            <span className="nav-badge">{actionCount > 9 ? '9+' : actionCount}</span>
+            <span className="nav-badge">{actionCount}</span>
           )}
         </div>
         <div

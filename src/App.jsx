@@ -23,6 +23,7 @@ const ExcalidrawPage = lazy(() => import('./components/ExcalidrawPage'))
 const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
 const VoiceOverlay = lazy(() => import('./components/VoiceOverlay'))
 const ActionQueue = lazy(() => import('./components/ActionQueue'))
+const ContradictionsPage = lazy(() => import('./components/ContradictionsPage'))
 
 // Loading fallback component
 function PageLoader() {
@@ -305,6 +306,7 @@ function App() {
               <Route path="/okrs" element={<OKRsPage structure={structure} onNavigate={navigate} refreshKey={refreshKey} demoMode={showTour} />} />
               <Route path="/calendar" element={<CalendarPage refreshKey={refreshKey} currentUser={currentUser} />} />
               <Route path="/actions" element={<ActionQueue currentUser={currentUser} />} />
+              <Route path="/contradictions" element={<ContradictionsPage refreshKey={refreshKey} />} />
               <Route path="/updates" element={<UpdatesPage currentUser={currentUser} demoMode={showTour} />} />
               <Route path="/settings" element={<SettingsPage currentUser={currentUser} refreshKey={refreshKey} demoMode={showTour} />} />
               <Route path="/settings/:tab" element={<SettingsPage currentUser={currentUser} refreshKey={refreshKey} demoMode={showTour} />} />

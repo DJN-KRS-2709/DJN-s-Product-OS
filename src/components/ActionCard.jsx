@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Check, X, Edit3, Clock, AlertTriangle, CheckCircle, XCircle, RotateCcw, ExternalLink, ChevronDown, ChevronRight, MessageSquare, FileText, Bell, Send, GitBranch } from 'lucide-react'
 
 const TYPE_CONFIG = {
@@ -37,6 +38,7 @@ function formatTimestamp(ts) {
 }
 
 export default function ActionCard({ action, onApprove, onDismiss }) {
+  const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const [editedText, setEditedText] = useState('')
   const [expanding, setExpanding] = useState(false)
@@ -171,6 +173,17 @@ export default function ActionCard({ action, onApprove, onDismiss }) {
           <div className="action-context">
             <span className="action-context-label">Why:</span> {action.context.reason}
           </div>
+        )}
+
+        {/* View link */}
+        {action.context?.viewUrl && (
+          <button
+            className="action-view-link"
+            onClick={() => navigate(action.context.viewUrl)}
+          >
+            <ExternalLink size={12} />
+            View details
+          </button>
         )}
 
         {/* Warnings */}
