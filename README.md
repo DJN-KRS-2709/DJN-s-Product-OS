@@ -9,7 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://snow.spotify.net/s/pm-os"><strong>Download for Mac</strong></a>
+  <a href="https://ghe.spotify.net/pm-os/pm-os/releases/latest/download/PM.OS-arm64.dmg"><strong>Download for Mac (Apple Silicon)</strong></a>
+  ·
+  <a href="https://ghe.spotify.net/pm-os/pm-os/releases/latest/download/PM.OS-x64.dmg"><strong>Download for Mac (Intel)</strong></a>
 </p>
 
 ---
@@ -168,13 +170,22 @@ PM OS encodes a complete PM operating system:
 
 **You'll need:** A Mac and [Claude Code](https://claude.ai/code) installed.
 
+**Option 1: Direct download**
+
+- [Download for Apple Silicon (M1/M2/M3)](https://ghe.spotify.net/pm-os/pm-os/releases/latest/download/PM.OS-arm64.dmg)
+- [Download for Intel Mac](https://ghe.spotify.net/pm-os/pm-os/releases/latest/download/PM.OS-x64.dmg)
+
+Then open the DMG and drag PM OS to your Applications folder.
+
+**Option 2: Install script**
+
 Open Terminal (press `Cmd + Space`, type "Terminal") and paste:
 
 ```bash
 curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash
 ```
 
-That's it. The app installs to your Applications folder and opens automatically.
+The app installs to your Applications folder and opens automatically.
 
 ### First run
 
