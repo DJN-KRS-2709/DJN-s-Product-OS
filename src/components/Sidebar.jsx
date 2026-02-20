@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, Mic, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target, Inbox, LogOut } from 'lucide-react'
+import { LayoutDashboard, CheckSquare, FolderOpen, ChevronDown, ChevronRight, FileText, Lightbulb, Calendar, Terminal, User, Send, Mic, Sun, Moon, Search, ExternalLink, BarChart3, PenTool, Settings, TrendingUp, Target, Inbox, LogOut, Layers } from 'lucide-react'
 
 const SLACK_POLL_INTERVAL = 30000 // 30 seconds
 
@@ -257,6 +257,22 @@ function Sidebar({ structure, currentView, onNavigate, terminalOpen, onToggleTer
         >
           <Calendar />
           Calendar
+        </div>
+        <div
+          className="nav-item nav-item-external"
+          onClick={() => {
+            const url = 'https://fine-ops.spotify.net/rapidly/review'
+            if (window.electronAPI?.openExternal) {
+              window.electronAPI.openExternal(url)
+            } else {
+              window.open(url, '_blank', 'noopener,noreferrer')
+            }
+          }}
+          title="Open Rapidly — PRD critique, JTBD, and user flows"
+        >
+          <Layers size={18} />
+          Prototyping
+          <ExternalLink size={12} className="external-icon" />
         </div>
         <div
           className={`nav-item ${currentView === 'draw' ? 'active' : ''}`}
