@@ -16,7 +16,7 @@
 #   --gh-repo         Repo path for gh CLI (e.g., user/repo)
 #
 # Install command:
-#   curl -fsSL https://raw.githubusercontent.com/jamalsenouci/static/refs/heads/main/install.sh | bash -s -- \
+#   curl -fsSL https://snow.spotify.net/s/pm-os/install.sh | bash -s -- \
 #     "https://snow.spotify.net/s/pm-os" \
 #     --workspace-ssh "git@ghe.spotify.net:pm-os/workspace.git" \
 #     --workspace-https "https://ghe.spotify.net/pm-os/workspace.git" \
